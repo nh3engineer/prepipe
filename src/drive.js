@@ -206,8 +206,8 @@ async function openDrive() {
   if (!/^https?:$/.test(location.protocol)) {
     await dialog({
       title: 'Google Drive', cancelText: 'Schließen', okText: 'Verstanden',
-      text: 'Die Google-Anmeldung funktioniert nur, wenn die App über http://localhost läuft – nicht per Doppelklick auf die Datei. ' +
-        'Bitte die App mit „PrePipe-starten-GoogleDrive.bat“ starten. Alternative ohne Einrichtung: „Google Drive für Desktop“ installieren, ' +
+      text: 'Die Google-Anmeldung funktioniert nicht per Doppelklick auf die Datei, sondern nur in der Web-App (https-Adresse) ' +
+        'oder über http://localhost („PrePipe-starten-GoogleDrive.bat“). Alternative ohne Einrichtung: „Google Drive für Desktop“ installieren, ' +
         'dann erscheinen die Drive-Dateien als Laufwerk und lassen sich über „Plan öffnen“ / „Projekt öffnen“ laden.'
     });
     return;

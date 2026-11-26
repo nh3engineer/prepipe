@@ -14,17 +14,26 @@ Die App ist eine einzige Datei: **`dist/PrePipe.html`** (alle Bibliotheken einge
 Die letzte Sitzung wird beim Start automatisch wiederhergestellt. Projekte lassen sich zusätzlich
 als Datei (`.prepipe.json`, inklusive Plan) speichern und wieder öffnen.
 
+## Web-App
+
+Der Workflow `.github/workflows/pages.yml` veröffentlicht die App bei jedem Push auf GitHub Pages.
+Einmalig im Repository unter **Settings → Pages → Source** „GitHub Actions“ wählen; danach ist die App unter
+`https://<konto>.github.io/prepipe/` erreichbar. In Edge/Chrome lässt sie sich über „Als App installieren“
+auf den Desktop legen. Pläne und Projekte bleiben im Browser bzw. in Google Drive – auf der Webseite selbst
+liegen keine Projektdaten.
+
 ## Google Drive
 
 Über den Knopf **Google Drive** lassen sich Pläne (PDF/Bild) und PrePipe-Projekte direkt aus Drive laden
 und Projekte dort speichern (Meine Ablage, Für mich freigegeben, Geteilte Ablagen, Suche).
 
-Die Google-Anmeldung funktioniert nicht per Doppelklick auf die Datei, sondern nur über `http://localhost`:
+Die Google-Anmeldung funktioniert nicht per Doppelklick auf die Datei, sondern nur in der Web-App oder über `http://localhost`:
 
-1. App mit **`PrePipe-starten-GoogleDrive.bat`** starten (liefert die App lokal unter `http://localhost:8765` aus).
+1. Web-App öffnen (siehe oben) **oder** lokal mit `PrePipe-starten-GoogleDrive.bat` starten (`http://localhost:8765`).
 2. Einmalig in der Google Cloud Console: Projekt anlegen, **Google Drive API** aktivieren, OAuth-Zustimmungsbildschirm
    (Extern, Test) mit dem eigenen Konto als Testnutzer, dann **OAuth-Client-ID** vom Typ „Webanwendung“ mit der
-   autorisierten JavaScript-Quelle `http://localhost:8765` erstellen.
+   autorisierten JavaScript-Quelle erstellen: die Adresse der Web-App ohne Pfad (z. B. `https://<konto>.github.io`)
+   bzw. `http://localhost:8765`.
 3. In der App auf **Google Drive** klicken, Client-ID und Google-Konto eintragen.
 
 Client-ID und Konto werden nur lokal im Browser gespeichert. Angeforderte Rechte: Drive lesen sowie Dateien
