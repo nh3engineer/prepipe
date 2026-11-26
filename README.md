@@ -39,7 +39,12 @@ und lassen sich über „Plan öffnen“ / „Projekt öffnen“ laden.
 - Rohrleitungen und Lüftungskanäle als Linienzug zeichnen (Winkelfang 45°, Fang an Punkten/Linien)
 - Haupt- und Nebenleitungen mit eigenen Grenzwerten (v max, R max)
 - Automatische Dimensionierung: kleinste Dimension, die v max und R max einhält; wahlweise manuell
-- Rohre: Leistung + Spreizung oder Volumenstrom; Wasser, Glykolgemische, eigenes Medium; 7 Rohrreihen
+- Rohre: Leistung oder Volumenstrom; 7 Rohrreihen
+- Medien: CO₂, Ammoniak, Propan, Wasser, Luft, Ethylen- und Propylenglykol (10–55 Vol.-% in 5er-Schritten)
+- Wasser/Glykol: VL- und RL-Temperatur oder VL-Temperatur + Spreizung; Kältemittel: t₀ und tc
+- Leitungstypen (Heizung, Kaltwasser, Sole, Rückkühlung, Saug-/Heißgas-/Flüssigkeitsleitung …) setzen Farbe,
+  Linienart, Medium und Temperaturniveau automatisch
+- Hinterlegte Dampfdrucktafeln (CO₂, Ammoniak, Propan, Wasser), in der App und im Excel-Export einsehbar
 - Kanäle: rund oder rechteckig, mit max. Höhe/Breite und Seitenverhältnis
 - Summenbildung: Hauptleitung = Summe gewählter Teilstrecken (wird automatisch nachgeführt)
 - Linientyp, Farbe und Linienstärke je Teilstrecke, verschiebbare Beschriftungen mit Zusatztext
@@ -56,8 +61,13 @@ Im Auswahlwerkzeug: Punkte ziehen, Doppelklick auf Linie fügt einen Punkt ein, 
 ## Berechnung
 
 Rohrreibung `R = λ/d · ρ/2 · v²`, λ laminar `64/Re`, turbulent nach Colebrook-White; rechteckige Kanäle
-über den hydraulischen Durchmesser. Einzelwiderstände als prozentualer Zuschlag. Stoffwerte der
-Glykolgemische sind Näherungswerte. Die Ergebnisse sind eine Vorauslegung und ersetzen keine
+über den hydraulischen Durchmesser. Einzelwiderstände als prozentualer Zuschlag.
+
+Kältemittel: Massenstrom `ṁ = Q₀ / (h″(t₀) − h′(tc))` (Sättigung, ohne Unterkühlung). Saugleitung mit Sattdampf
+bei t₀, Heißgasleitung mit Sattdampf bei tc, Flüssigkeitsleitung mit siedender Flüssigkeit bei tc; eine
+Überhitzung verringert die Dampfdichte über die ideale Gasgleichung. Transkritischer CO₂-Betrieb wird nicht abgebildet.
+
+Dampfdrucktafeln und Glykol-Stoffwerte stammen aus CoolProp (`tools/gen_data.py` erzeugt `src/data.js`). Die Ergebnisse sind eine Vorauslegung und ersetzen keine
 Rohrnetz- bzw. Kanalnetzberechnung.
 
 ## Entwicklung

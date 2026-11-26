@@ -4,25 +4,34 @@
 const NOTICE = 'VORAUSLEGUNG – Die Werte dienen der Vordimensionierung und ersetzen keine Rohrnetz- bzw. Kanalnetzberechnung der Ausführungsplanung.';
 const deDate = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(iso || ''); return m ? `${m[3]}.${m[2]}.${m[1]}` : (iso || ''); };
 const rnd = (x, d) => (x == null || !isFinite(x)) ? null : Math.round(x * Math.pow(10, d)) / Math.pow(10, d);
-const FLOW_MODES = { power: 'Leistung / Spreizung', flow: 'Volumenstrom', sum: 'Summe aus Teilstrecken' };
+const FLOW_MODES = { power: 'Leistung', flow: 'Volumenstrom', sum: 'Summe aus Teilstrecken' };
 const sumNames = (s) => (s.sumIds || []).map((id) => (state.segments.find((x) => x.id === id) || {}).name).filter(Boolean).join(', ');
 
 // Spalten: h = Überschrift, w = Breite, v = Wert(seg, res), f = Zahlenformat, sum = Summenzeile
 const PIPE_COLS = [
   { h: 'Nr.', w: 9, v: (s) => s.name },
   { h: 'Bemerkung', w: 20, v: (s) => s.desc || '' },
-  { h: 'System', w: 20, v: (s) => sysOf(s).name },
-  { h: 'Leitungstyp', w: 15, v: (s) => CAT_NAMES.pipe[s.cat] },
+  { h: 'System', w: 15, v: (s) => CAT_NAMES.pipe[s.cat] },
+  { h: 'Leitungstyp', w: 28, v: (s) => sysOf(s).name },
   { h: 'Plan-Seite', w: 8, v: (s) => s.page + 1 },
-  { h: 'Medium', w: 30, v: (s) => PP.MEDIA[s.medium] ? PP.MEDIA[s.medium].name : s.medium },
-  { h: 'Medien-temperatur [°C]', w: 12, v: (s) => (s.medium === 'custom' ? null : s.temp), f: '0.0' },
-  { h: 'Dichte [kg/m³]', w: 10, v: (s, r) => rnd(r.fluid.rho, 1), f: '0.0' },
-  { h: 'Spez. Wärme-kapazität [kJ/(kg·K)]', w: 13, v: (s, r) => rnd(r.fluid.cp / 1000, 3), f: '0.000' },
+  { h: 'Medium', w: 20, v: (s) => PP.MEDIA[s.medium] ? PP.MEDIA[s.medium].name : s.medium },
+  { h: 'Glykol-anteil [Vol.-%]', w: 10, v: (s, r) => (r.fluid.type === 'glycol' ? s.conc : null), f: '0' },
+  { h: 'Gefrierpunkt [°C]', w: 10, v: (s, r) => (r.fluid.freeze != null ? rnd(r.fluid.freeze, 1) : null), f: '0.0' },
+  { h: 'VL-Temperatur [°C]', w: 11, v: (s, r) => (r.fluid.tVL != null ? r.fluid.tVL : null), f: '0.0' },
+  { h: 'RL-Temperatur [°C]', w: 11, v: (s, r) => (r.fluid.tRL != null ? r.fluid.tRL : null), f: '0.0' },
+  { h: 'Spreizung ΔT [K]', w: 10, v: (s, r) => (r.fluid.type === 'ref' ? null : rnd(r.fluid.dT, 2)), f: '0.0' },
+  { h: 'Verdampfung t₀ [°C]', w: 11, v: (s, r) => (r.fluid.type === 'ref' ? r.fluid.t0 : null), f: '0.0' },
+  { h: 'Kondensation tc [°C]', w: 11, v: (s, r) => (r.fluid.type === 'ref' ? r.fluid.tc : null), f: '0.0' },
+  { h: 'p₀ [bar abs.]', w: 9, v: (s, r) => (r.fluid.type === 'ref' ? rnd(r.fluid.p0, 3) : null), f: '0.00' },
+  { h: 'pc [bar abs.]', w: 9, v: (s, r) => (r.fluid.type === 'ref' ? rnd(r.fluid.pc, 3) : null), f: '0.00' },
+  { h: 'Überhitzung [K]', w: 10, v: (s, r) => (r.fluid.type === 'ref' ? r.fluid.sh : null), f: '0.0' },
+  { h: 'Δh Verdampfer [kJ/kg]', w: 11, v: (s, r) => (r.fluid.type === 'ref' ? rnd(r.fluid.dh, 1) : null), f: '0.0' },
+  { h: 'Dichte [kg/m³]', w: 10, v: (s, r) => rnd(r.fluid.rho, 3), f: '0.00' },
+  { h: 'Spez. Wärme-kapazität [kJ/(kg·K)]', w: 13, v: (s, r) => (r.fluid.cp ? rnd(r.fluid.cp / 1000, 3) : null), f: '0.000' },
   { h: 'Kin. Viskosität [mm²/s]', w: 12, v: (s, r) => rnd(r.fluid.eta / r.fluid.rho * 1e6, 3), f: '0.000' },
   { h: 'Eingabeart', w: 22, v: (s) => FLOW_MODES[s.flowMode] },
   { h: 'Summe aus', w: 16, v: (s) => (s.flowMode === 'sum' ? sumNames(s) : '') },
   { h: 'Leistung [kW]', w: 11, v: (s, r) => rnd(r.Q, 2), f: '#,##0.00' },
-  { h: 'Spreizung ΔT [K]', w: 10, v: (s) => (s.flowMode === 'power' ? s.dT : null), f: '0.0' },
   { h: 'Massenstrom [kg/h]', w: 12, v: (s, r) => rnd(r.m, 1), f: '#,##0' },
   { h: 'Volumenstrom [m³/h]', w: 12, v: (s, r) => rnd(r.V, 3), f: '#,##0.000' },
   { h: 'Volumenstrom [l/s]', w: 12, v: (s, r) => rnd(r.V / 3.6, 3), f: '#,##0.000' },
@@ -45,6 +54,7 @@ const PIPE_COLS = [
   { h: 'Δp Rohrreibung [Pa]', w: 12, v: (s, r) => rnd(r.dpR, 0), f: '#,##0' },
   { h: 'Zuschlag Einzelwid. [%]', w: 11, v: (s) => s.zeta || 0, f: '0' },
   { h: 'Δp gesamt [Pa]', w: 11, v: (s, r) => rnd(r.dpTot, 0), f: '#,##0' },
+  { h: 'Δp als Sättigungs-temp. [K]', w: 12, v: (s, r) => rnd(r.dTsat, 3), f: '0.00' },
   { h: 'Rohrinhalt [l]', w: 10, v: (s, r) => rnd(r.volume, 1), f: '#,##0.0', sum: true },
   { h: 'Linientyp', w: 15, v: (s) => DASH_NAMES[s.dash] },
   { h: 'Linienstärke [pt]', w: 9, v: (s) => s.width, f: '0.0' },
@@ -55,8 +65,8 @@ const PIPE_COLS = [
 const DUCT_COLS = [
   { h: 'Nr.', w: 9, v: (s) => s.name },
   { h: 'Bemerkung', w: 20, v: (s) => s.desc || '' },
-  { h: 'System', w: 16, v: (s) => sysOf(s).name },
-  { h: 'Kanaltyp', w: 13, v: (s) => CAT_NAMES.duct[s.cat] },
+  { h: 'System', w: 13, v: (s) => CAT_NAMES.duct[s.cat] },
+  { h: 'Leitungstyp', w: 16, v: (s) => sysOf(s).name },
   { h: 'Plan-Seite', w: 8, v: (s) => s.page + 1 },
   { h: 'Luft-temperatur [°C]', w: 11, v: (s) => s.airTemp, f: '0.0' },
   { h: 'Luftdichte [kg/m³]', w: 10, v: (s, r) => rnd(r.fluid.rho, 3), f: '0.000' },
@@ -240,13 +250,34 @@ function buildProjectSheet(wb) {
   kv('Rohrreibung', 'R = λ / d · ρ / 2 · v²', 'λ laminar = 64/Re (Re < 2320), turbulent nach Colebrook-White');
   kv('Kanäle rechteckig', 'hydraulischer Durchmesser dh = 2·B·H / (B + H)', 'Geschwindigkeit bezogen auf den tatsächlichen Querschnitt');
   kv('Einzelwiderstände', 'prozentualer Zuschlag auf die Rohrreibung', 'Δp gesamt = R · L · (1 + Zuschlag)');
-  kv('Volumenstrom aus Leistung', 'V̇ = Q / (ρ · cp · ΔT)', 'Stoffwerte bei der angegebenen Medientemperatur');
-  kv('Stoffwerte', 'Wasser: temperaturabhängig; Glykolgemische: Näherungswerte', 'Glykolgemische vor der Ausführungsplanung mit Herstellerdaten prüfen.');
+  kv('Volumenstrom aus Leistung', 'V̇ = Q / (ρ · cp · ΔT)', 'ΔT = |VL − RL|, Stoffwerte bei der Mitteltemperatur');
+  kv('Kältemittel', 'ṁ = Q₀ / (h″(t₀) − h′(tc))', 'Sättigungszustand ohne Unterkühlung; Saugleitung bei t₀, Heißgas- und Flüssigkeitsleitung bei tc; Überhitzung über ideale Gasgleichung');
+  kv('Stoffwerte', 'Wasser, Glykolgemische (Vol.-%), CO₂, Ammoniak, Propan', 'Dampfdrucktafeln und Glykol-Stoffwerte aus CoolProp, linear interpoliert');
   kv('Längen', 'aus dem Plan (Maßstab) zzgl. Zusatzlänge je Teilstrecke', 'Steig- und Fallstrecken über die Zusatzlänge berücksichtigen.');
   row++;
   ws.mergeCells(row, 1, row, 3);
   ws.getCell(row, 1).value = NOTICE; ws.getCell(row, 1).font = { bold: true, color: { argb: XL.warn } }; ws.getCell(row, 1).alignment = { wrapText: true, vertical: 'middle' };
   ws.getRow(row).height = 34;
+}
+
+/** Dampfdrucktafeln der im Projekt verwendeten Kältemittel */
+function buildSatSheets(wb) {
+  const used = Array.from(new Set(state.segments.filter(isRef).map((s) => s.medium)));
+  used.forEach((key) => {
+    const d = PP.SAT[key];
+    const ws = wb.addWorksheet('Dampfdrucktafel ' + ({ co2: 'CO2', nh3: 'NH3', propane: 'Propan' }[key] || key), { properties: { tabColor: { argb: XL.orange } } });
+    sheetHead(ws, 'VORAUSLEGUNG – Dampfdrucktafel ' + d.name, 8);
+    headRow(ws, 5, ['t [°C]', 'p abs. [bar]', 'p Überdruck [bar]', 'ρ′ Flüssigkeit [kg/m³]', 'ρ″ Dampf [kg/m³]', 'h′ [kJ/kg]', 'h″ [kJ/kg]', 'r [kJ/kg]']);
+    const fm = ['0', '0.000', '0.00', '0.0', '0.000', '0.0', '0.0', '0.0'];
+    d.T.forEach((t, i) => {
+      [t, d.p[i], rnd(d.p[i] - 1.01325, 3), d.rl[i], d.rv[i], d.hl[i], d.hv[i], rnd(d.hv[i] - d.hl[i], 2)].forEach((v, c) => {
+        const cell = ws.getCell(6 + i, c + 1);
+        cell.value = v; cell.numFmt = fm[c]; cell.border = { bottom: thin }; if (i % 2) cell.fill = fill(XL.zebra);
+      });
+    });
+    for (let c = 1; c <= 8; c++) ws.getColumn(c).width = 16;
+    ws.views = [{ state: 'frozen', ySplit: 5 }];
+  });
 }
 
 async function exportExcel() {
@@ -258,6 +289,7 @@ async function exportExcel() {
     buildDataSheet(wb, 'Rohrleitungen', 'VORAUSLEGUNG – Rohrleitungen', PIPE_COLS, state.segments.filter((s) => s.kind === 'pipe'));
     buildDataSheet(wb, 'Lüftungskanäle', 'VORAUSLEGUNG – Lüftungskanäle', DUCT_COLS, state.segments.filter((s) => s.kind === 'duct'));
     buildSummarySheet(wb);
+    buildSatSheets(wb);
     buildProjectSheet(wb);
     const buf = await wb.xlsx.writeBuffer();
     const name = `Vorauslegung_${safeName(state.project.name)}_${state.project.date || new Date().toISOString().slice(0, 10)}.xlsx`;

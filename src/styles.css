@@ -229,3 +229,10 @@ td.warn { color: var(--warn); max-width: 260px; overflow: hidden; text-overflow:
 .drv-row.folder svg.ic { color: var(--orange); }
 .drv-msg { padding: 40px 16px; text-align: center; color: var(--muted); }
 .dlg .acts .grow { margin-right: auto; }
+
+.drv-list.sat { height: 420px; }
+.drv-list.sat td, .drv-list.sat th { padding: 5px 10px; }
+.drv-list.sat tbody tr { cursor: default; }
+.dlg.sat { width: 780px; }
+.drv-list.sat th { text-transform: none; font-size: 12px; }
+.seg-ctl button { padding: 0 4px; font-size: 12px; }

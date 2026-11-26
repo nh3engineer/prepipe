@@ -12,7 +12,7 @@ const libs = [
 ].map((p) => `<script>${safe(read(p))}</script>`).join('\n');
 
 const worker = readFileSync(new URL('node_modules/pdfjs-dist/build/pdf.worker.min.js', import.meta.url)).toString('base64');
-const app = ['src/calc.js', 'src/app.js', 'src/drive.js', 'src/export.js'].map(read).join('\n;\n');
+const app = ['src/data.js', 'src/calc.js', 'src/app.js', 'src/drive.js', 'src/export.js'].map(read).join('\n;\n');
 
 // Ersetzungen als Funktionen, damit "$" in den Bibliotheken nicht als Platzhalter interpretiert wird.
 const html = read('src/index.html')

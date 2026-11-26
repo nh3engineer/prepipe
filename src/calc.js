@@ -3,6 +3,8 @@
 (function (root) {
   'use strict';
 
+  function num(x, d) { return (typeof x === 'number' && isFinite(x)) ? x : (d || 0); }
+
   // ---------------------------------------------------------------- Rohrreihen
   // [Bezeichnung, Außendurchmesser mm, Wanddicke mm]; k = Rauigkeit in mm
   function series(name, k, rows) {
@@ -65,6 +67,23 @@
   };
 
   // ---------------------------------------------------------------- Stoffwerte
+  var DATA = root.PP_DATA || (typeof require === 'function' ? require('./data.js') : null);
+  var SAT = DATA.SAT, GLY = DATA.GLY;
+
+  var MEDIA = {
+    water: { name: 'Wasser', type: 'liquid' },
+    eg: { name: 'Ethylenglykol', type: 'glycol' },
+    pg: { name: 'Propylenglykol', type: 'glycol' },
+    co2: { name: 'CO₂ (R744)', type: 'ref' },
+    nh3: { name: 'Ammoniak (R717)', type: 'ref' },
+    propane: { name: 'Propan (R290)', type: 'ref' },
+    air: { name: 'Luft', type: 'gas' },
+    custom: { name: 'Benutzerdefiniert', type: 'custom' }
+  };
+  var REF_LINES = { suction: 'Saugleitung', discharge: 'Heißgasleitung', liquid: 'Flüssigkeitsleitung' };
+  var GLYCOL_CONC = GLY.eg.conc;
+  function mediaType(m) { return (MEDIA[m] || MEDIA.water).type; }
+
   function interp(table, T, col) {
     if (T <= table[0][0]) return table[0][col];
     for (var i = 1; i < table.length; i++) {
@@ -75,45 +94,97 @@
     }
     return table[table.length - 1][col];
   }
+  /** Lineare (oder logarithmische) Interpolation über Stützstellen; null-Werte werden übersprungen, außerhalb wird begrenzt. */
+  function interp1(xs, ys, x, log) {
+    var i0 = 0, i1 = xs.length - 1;
+    while (i0 < i1 && ys[i0] == null) i0++;
+    while (i1 > i0 && ys[i1] == null) i1--;
+    if (x <= xs[i0]) return ys[i0];
+    if (x >= xs[i1]) return ys[i1];
+    var i = i0;
+    while (xs[i + 1] < x) i++;
+    var t = (x - xs[i]) / (xs[i + 1] - xs[i]);
+    return log ? Math.exp(Math.log(ys[i]) + t * (Math.log(ys[i + 1]) - Math.log(ys[i]))) : ys[i] + t * (ys[i + 1] - ys[i]);
+  }
   var WATER_CP = [[0, 4.218], [10, 4.192], [20, 4.182], [30, 4.178], [40, 4.179], [50, 4.181],
     [60, 4.184], [70, 4.190], [80, 4.196], [90, 4.205], [100, 4.216]];
-  // Näherungswerte Glykolgemische 30 Vol.-%: [T °C, rho kg/m³, cp kJ/kgK, eta mPa·s]
-  var EG30 = [[-10, 1054, 3.56, 6.2], [0, 1051, 3.59, 4.0], [20, 1043, 3.66, 2.15], [40, 1033, 3.74, 1.30],
-    [60, 1022, 3.81, 0.88], [80, 1008, 3.89, 0.64]];
-  var PG30 = [[-10, 1039, 3.73, 10.6], [0, 1035, 3.77, 6.2], [20, 1026, 3.84, 2.9], [40, 1015, 3.91, 1.6],
-    [60, 1002, 3.97, 1.03], [80, 987, 4.04, 0.72]];
 
-  var MEDIA = {
-    water: { name: 'Wasser' },
-    eg30: { name: 'Wasser-Ethylenglykol 30 % (Näherung)' },
-    pg30: { name: 'Wasser-Propylenglykol 30 % (Näherung)' },
-    custom: { name: 'Benutzerdefiniert' }
-  };
-
-  /** Stoffwerte: rho [kg/m³], cp [J/(kg·K)], eta [Pa·s] */
-  function fluidProps(medium, T, custom) {
-    T = isFinite(T) ? T : 20;
-    if (medium === 'eg30' || medium === 'pg30') {
-      var t = medium === 'eg30' ? EG30 : PG30;
-      return { rho: interp(t, T, 1), cp: interp(t, T, 2) * 1000, eta: interp(t, T, 3) / 1000 };
-    }
-    if (medium === 'custom' && custom) {
-      var rho = custom.rho > 0 ? custom.rho : 1000;
-      return { rho: rho, cp: (custom.cp > 0 ? custom.cp : 4.18) * 1000, eta: (custom.nu > 0 ? custom.nu : 1) * 1e-6 * rho };
-    }
-    var Tc = Math.max(0, Math.min(T, 150));
-    var rhoW = 1000 * (1 - (Tc + 288.9414) / (508929.2 * (Tc + 68.12963)) * Math.pow(Tc - 3.9863, 2));
-    var etaW = 2.414e-5 * Math.pow(10, 247.8 / (Tc + 273.15 - 140));
-    return { rho: rhoW, cp: interp(WATER_CP, Tc, 1) * 1000, eta: etaW };
+  function waterProps(T) {
+    var Tc = Math.max(0, Math.min(isFinite(T) ? T : 20, 150));
+    return {
+      rho: 1000 * (1 - (Tc + 288.9414) / (508929.2 * (Tc + 68.12963)) * Math.pow(Tc - 3.9863, 2)),
+      cp: interp(WATER_CP, Tc, 1) * 1000,
+      eta: 2.414e-5 * Math.pow(10, 247.8 / (Tc + 273.15 - 140))
+    };
+  }
+  /** Wasser-Glykol-Gemisch (Vol.-%): rho, cp [J/(kg·K)], eta [Pa·s], freeze [°C] */
+  function glycolProps(key, conc, T) {
+    var g = GLY[key] || GLY.eg, cs = g.conc;
+    var c = Math.max(cs[0], Math.min(isFinite(conc) ? conc : 30, cs[cs.length - 1]));
+    var i = 0;
+    while (i < cs.length - 2 && cs[i + 1] <= c) i++;
+    var t = (c - cs[i]) / (cs[i + 1] - cs[i]);
+    function at(arr, log) { var a = interp1(g.T, arr[i], T, log), b = interp1(g.T, arr[i + 1], T, log); return a + t * (b - a); }
+    return {
+      rho: at(g.rho), cp: at(g.cp) * 1000, eta: at(g.mu, true) / 1000,
+      freeze: g.freeze[i] + t * (g.freeze[i + 1] - g.freeze[i])
+    };
+  }
+  /** Sättigungszustand eines Mediums bei t [°C] (Dampfdrucktafel): p [bar abs], Dichten, Enthalpien, Viskositäten */
+  function satProps(key, t) {
+    var s = SAT[key];
+    if (!s) return null;
+    var lo = s.T[0], hi = s.T[s.T.length - 1], x = Math.max(lo, Math.min(t, hi));
+    return {
+      t: x, out: t < lo - 1e-9 || t > hi + 1e-9, min: lo, max: hi,
+      p: interp1(s.T, s.p, x, true), rl: interp1(s.T, s.rl, x), rv: interp1(s.T, s.rv, x, true),
+      hl: interp1(s.T, s.hl, x), hv: interp1(s.T, s.hv, x), ml: interp1(s.T, s.ml, x, true) * 1e-6, mv: interp1(s.T, s.mv, x) * 1e-6,
+      dpdT: (interp1(s.T, s.p, Math.min(x + 0.5, hi), true) - interp1(s.T, s.p, Math.max(x - 0.5, lo), true)) /
+        (Math.min(x + 0.5, hi) - Math.max(x - 0.5, lo))
+    };
   }
 
   function airProps(T) {
     T = isFinite(T) ? T : 20;
     var TK = T + 273.15;
     return {
-      rho: 101325 / (287.05 * TK),
+      rho: 101325 / (287.05 * TK), cp: 1006,
       eta: 1.716e-5 * Math.pow(TK / 273.15, 1.5) * (273.15 + 110.4) / (TK + 110.4)
     };
+  }
+
+  /** Stoffwerte und Zustandsgrößen des Mediums einer Rohrleitung. */
+  function pipeMedium(seg) {
+    var type = mediaType(seg.medium), warn = null;
+    if (type === 'ref') {
+      var t0 = num(seg.t0, -10), tc = num(seg.tc, 35), sh = Math.max(0, num(seg.sh));
+      var s0 = satProps(seg.medium, t0), sc = satProps(seg.medium, tc);
+      var line = REF_LINES[seg.refLine] ? seg.refLine : 'suction';
+      if (tc <= t0) warn = 'tc muss über t0 liegen';
+      else if (sc.out && seg.medium === 'co2') warn = 'tc über ' + sc.max + ' °C: transkritischer CO₂-Betrieb wird nicht abgebildet';
+      else if (s0.out || sc.out) warn = 'Temperatur außerhalb der Dampfdrucktafel (' + s0.min + ' … ' + s0.max + ' °C)';
+      var rho, eta, ref = line === 'suction' ? s0 : sc;
+      if (line === 'liquid') { rho = sc.rl; eta = sc.ml; }
+      else { rho = ref.rv * (ref.t + 273.15) / (ref.t + 273.15 + sh); eta = ref.mv; }
+      return {
+        type: type, rho: rho, eta: eta, cp: null, warn: warn, line: line, lineName: REF_LINES[line],
+        t0: t0, tc: tc, sh: line === 'liquid' ? 0 : sh, p0: s0.p, pc: sc.p, dh: sc.out && tc > sc.max ? 0 : s0.hv - sc.hl, dpdT: ref.dpdT
+      };
+    }
+    if (type === 'custom') {
+      var c = seg.custom || {}, r = c.rho > 0 ? c.rho : 1000;
+      return { type: type, rho: r, cp: (c.cp > 0 ? c.cp : 4.18) * 1000, eta: (c.nu > 0 ? c.nu : 1) * 1e-6 * r, dT: Math.abs(num(seg.dT)), warn: null };
+    }
+    var tVL = num(seg.tVL, 70), tRL = num(seg.tRL, 50), Tm = (tVL + tRL) / 2, f;
+    if (type === 'glycol') {
+      f = glycolProps(seg.medium, seg.conc, Tm);
+      if (Math.min(tVL, tRL) < f.freeze) warn = 'Temperatur unter dem Gefrierpunkt des Gemischs (' + f.freeze.toFixed(1).replace('.', ',') + ' °C)';
+    } else if (type === 'gas') f = airProps(Tm);
+    else {
+      f = waterProps(Tm);
+      if (Math.min(tVL, tRL) < 0) warn = 'Wasser unter 0 °C – Glykolgemisch wählen';
+    }
+    return { type: type, rho: f.rho, cp: f.cp, eta: f.eta, freeze: f.freeze, tVL: tVL, tRL: tRL, Tm: Tm, dT: Math.abs(tVL - tRL), warn: warn };
   }
 
   // ---------------------------------------------------------------- Hydraulik
@@ -143,44 +214,51 @@
     return (!(vMax > 0) || st.v <= vMax + 1e-9) && (!(rMax > 0) || st.R <= rMax + 1e-9);
   }
 
-  function num(x, d) { return (typeof x === 'number' && isFinite(x)) ? x : (d || 0); }
-
+  
   // ---------------------------------------------------------------- Durchfluss (inkl. Summen)
-  /** Ermittelt Volumenstrom [m³/h] und Leistung [kW] einer Teilstrecke. */
+  /** Ermittelt Volumenstrom [m³/h], Massenstrom [kg/h] und Leistung [kW] einer Teilstrecke.
+   *  Rohre werden über den Massenstrom summiert (unterschiedliche Dichten), Kanäle über den Volumenstrom. */
   function resolveFlow(seg, byId, stack) {
     stack = stack || [];
-    if (stack.indexOf(seg.id) >= 0) return { V: 0, Q: null, error: 'Zirkelbezug in der Summenbildung' };
+    var isPipe = seg.kind === 'pipe';
+    var med = isPipe ? pipeMedium(seg) : null;
+    if (stack.indexOf(seg.id) >= 0) return { V: 0, m: 0, Q: null, error: 'Zirkelbezug in der Summenbildung' };
     if (seg.flowMode === 'sum') {
-      var V = 0, Q = 0, hasQ = true, err = null, n = 0;
+      var V = 0, m = 0, Q = 0, hasQ = true, err = null, n = 0;
       (seg.sumIds || []).forEach(function (id) {
         var o = byId[id];
         if (!o || o.kind !== seg.kind) return;
         var r = resolveFlow(o, byId, stack.concat([seg.id]));
         if (r.error) err = r.error;
-        V += r.V; n++;
+        V += r.V; m += r.m; n++;
         if (r.Q == null) hasQ = false; else Q += r.Q;
       });
-      return { V: V, Q: (hasQ && n > 0 && seg.kind === 'pipe') ? Q : null, error: err, m: null };
+      if (isPipe) V = med.rho > 0 ? m / med.rho : 0;
+      return { V: V, m: m, Q: (hasQ && n > 0 && isPipe) ? Q : null, error: err };
     }
-    if (seg.kind === 'pipe' && seg.flowMode === 'power') {
-      var fl = fluidProps(seg.medium, seg.temp, seg.custom);
-      var dT = Math.abs(num(seg.dT));
-      var Qk = Math.abs(num(seg.Q));
-      if (!(dT > 0)) return { V: 0, Q: Qk, error: 'Spreizung ΔT fehlt' };
-      var m = Qk * 1000 / (fl.cp * dT); // kg/s
-      return { V: m / fl.rho * 3600, Q: Qk, error: null };
+    if (isPipe && seg.flowMode === 'power') {
+      var Qk = Math.abs(num(seg.Q)), ms;
+      if (med.type === 'ref') {
+        if (!(med.dh > 0)) return { V: 0, m: 0, Q: Qk, error: 'Enthalpiedifferenz nicht bestimmbar (t0 / tc prüfen)' };
+        ms = Qk / med.dh; // kg/s
+      } else {
+        if (!(med.dT > 0)) return { V: 0, m: 0, Q: Qk, error: 'Spreizung fehlt (VL = RL)' };
+        ms = Qk * 1000 / (med.cp * med.dT);
+      }
+      return { V: ms / med.rho * 3600, m: ms * 3600, Q: Qk, error: null };
     }
-    return { V: Math.abs(num(seg.V)), Q: null, error: null };
+    var Vin = Math.abs(num(seg.V));
+    return { V: Vin, m: isPipe ? Vin * med.rho : 0, Q: null, error: null };
   }
 
   // ---------------------------------------------------------------- Rohr
   function calcPipe(seg, byId, lengthM) {
-    var fl = fluidProps(seg.medium, seg.temp, seg.custom);
+    var fl = pipeMedium(seg);
     var flow = resolveFlow(seg, byId);
     var ser = PIPE_SERIES[seg.series] || PIPE_SERIES.steel_10255;
     var Vs = flow.V / 3600;
     var k = ser.k / 1000;
-    var chosen = null, st = null, warn = flow.error || null;
+    var chosen = null, st = null, warn = fl.warn || flow.error || null;
 
     function state(sz) { var d = sz.di / 1000; return flowState(Vs, Math.PI * d * d / 4, d, k, fl); }
 
@@ -203,10 +281,11 @@
     var dpTot = dpR * (1 + Math.max(0, num(seg.zeta)) / 100);
     var di = chosen.di / 1000;
     return {
-      kind: 'pipe', fluid: fl, V: flow.V, Q: flow.Q, m: flow.V / 3600 * fl.rho * 3600,
+      kind: 'pipe', fluid: fl, V: flow.V, Q: flow.Q, m: flow.m,
       dim: chosen.dn, size: chosen, di: chosen.di, k: ser.k, seriesName: ser.name,
       v: st.v, R: st.R, Re: st.Re, lambda: st.lambda, pdyn: st.pdyn,
       Lplan: num(lengthM), L: L, dpR: dpR, dpTot: dpTot,
+      dTsat: fl.type === 'ref' && fl.dpdT > 0 ? dpTot / (fl.dpdT * 1e5) : null, // Druckverlust als Sättigungstemperatur [K]
       volume: Math.PI * di * di / 4 * L * 1000, // Liter
       auto: seg.auto !== false, warn: warn,
       noFlow: !(flow.V > 0)
@@ -296,7 +375,8 @@
 
   var PP = {
     PIPE_SERIES: PIPE_SERIES, DUCT_ROUND: DUCT_ROUND, DUCT_RECT: DUCT_RECT, DUCT_MATERIALS: DUCT_MATERIALS,
-    MEDIA: MEDIA, fluidProps: fluidProps, airProps: airProps, frictionFactor: frictionFactor,
+    MEDIA: MEDIA, REF_LINES: REF_LINES, GLYCOL_CONC: GLYCOL_CONC, SAT: SAT, GLY: GLY, mediaType: mediaType,
+    waterProps: waterProps, glycolProps: glycolProps, satProps: satProps, pipeMedium: pipeMedium, airProps: airProps, frictionFactor: frictionFactor,
     resolveFlow: resolveFlow, calcPipe: calcPipe, calcDuct: calcDuct, calcAll: calcAll
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = PP;

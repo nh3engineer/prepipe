@@ -96,16 +96,23 @@ function downloadBlob(blob, name) {
 const safeName = (s) => (s || 'Projekt').replace(/[^\wäöüÄÖÜß\-]+/g, '_').replace(/^_+|_+$/g, '') || 'Projekt';
 
 // ============================================================ Stammdaten
+// Leitungstypen: voreingestellte Farbe, Linienart, Medium und Temperaturniveau
 const SYSTEMS = {
   pipe: [
-    { id: 'hz_vl', name: 'Heizung Vorlauf', color: '#e03131', dash: 'solid' },
-    { id: 'hz_rl', name: 'Heizung Rücklauf', color: '#1c7ed6', dash: 'dashed' },
-    { id: 'k_vl', name: 'Kälte Vorlauf', color: '#0c8599', dash: 'solid' },
-    { id: 'k_rl', name: 'Kälte Rücklauf', color: '#15aabf', dash: 'dashed' },
-    { id: 'sole', name: 'Sole / Glykol', color: '#7048e8', dash: 'solid' },
-    { id: 'tw_k', name: 'Trinkwasser kalt', color: '#2f9e44', dash: 'solid' },
-    { id: 'tw_w', name: 'Trinkwasser warm', color: '#e8590c', dash: 'solid' },
-    { id: 'tw_z', name: 'Zirkulation', color: '#ae3ec9', dash: 'dashdot' },
+    { id: 'hz_vl', name: 'Heizung Vorlauf', color: '#e03131', dash: 'solid', medium: 'water', tVL: 70, tRL: 50 },
+    { id: 'hz_rl', name: 'Heizung Rücklauf', color: '#1c7ed6', dash: 'dashed', medium: 'water', tVL: 70, tRL: 50 },
+    { id: 'k_vl', name: 'Kaltwasser Vorlauf', color: '#0c8599', dash: 'solid', medium: 'water', tVL: 6, tRL: 12 },
+    { id: 'k_rl', name: 'Kaltwasser Rücklauf', color: '#15aabf', dash: 'dashed', medium: 'water', tVL: 6, tRL: 12 },
+    { id: 'sole', name: 'Sole / Glykol Vorlauf', color: '#7048e8', dash: 'solid', medium: 'eg', conc: 30, tVL: -8, tRL: -4 },
+    { id: 'sole_rl', name: 'Sole / Glykol Rücklauf', color: '#9775fa', dash: 'dashed', medium: 'eg', conc: 30, tVL: -8, tRL: -4 },
+    { id: 'rk_vl', name: 'Rückkühlung Vorlauf', color: '#d6336c', dash: 'solid', medium: 'eg', conc: 35, tVL: 45, tRL: 40 },
+    { id: 'rk_rl', name: 'Rückkühlung Rücklauf', color: '#f06595', dash: 'dashed', medium: 'eg', conc: 35, tVL: 45, tRL: 40 },
+    { id: 'km_s', name: 'Kältemittel Saugleitung', color: '#1864ab', dash: 'solid', ref: 'suction', v: 12 },
+    { id: 'km_h', name: 'Kältemittel Heißgasleitung', color: '#c92a2a', dash: 'solid', ref: 'discharge', v: 15 },
+    { id: 'km_f', name: 'Kältemittel Flüssigkeitsleitung', color: '#2b8a3e', dash: 'solid', ref: 'liquid', v: 1 },
+    { id: 'tw_k', name: 'Trinkwasser kalt', color: '#2f9e44', dash: 'solid', medium: 'water', tVL: 10, tRL: 10, flow: true },
+    { id: 'tw_w', name: 'Trinkwasser warm', color: '#e8590c', dash: 'solid', medium: 'water', tVL: 60, tRL: 60, flow: true },
+    { id: 'tw_z', name: 'Zirkulation', color: '#ae3ec9', dash: 'dashdot', medium: 'water', tVL: 60, tRL: 55, flow: true },
     { id: 'sonst', name: 'Sonstige', color: '#495057', dash: 'solid' }
   ],
   duct: [
@@ -118,6 +125,49 @@ const SYSTEMS = {
   ]
 };
 const sysOf = (seg) => SYSTEMS[seg.kind].find((s) => s.id === seg.system) || SYSTEMS[seg.kind][0];
+const isRef = (seg) => seg.kind === 'pipe' && PP.mediaType(seg.medium) === 'ref';
+const catDefaults = (seg) => { const d = state.settings.defaults[seg.kind]; return d[seg.cat] || d.main; };
+
+/** Leitungstyp gewählt: Farbe, Linienart, Medium und Temperaturniveau automatisch setzen. */
+function applyPreset(seg) {
+  const s = sysOf(seg);
+  seg.color = s.color; seg.dash = s.dash;
+  if (seg.kind !== 'pipe') return;
+  const wasRef = isRef(seg);
+  if (s.ref) {
+    seg.refLine = s.ref;
+    if (!wasRef) seg.medium = 'nh3';
+    seg.vMax = s.v; seg.rMax = 0;
+    if (seg.flowMode === 'flow') seg.flowMode = 'power';
+    return;
+  }
+  if (s.medium) { seg.medium = s.medium; if (s.conc) seg.conc = s.conc; seg.tVL = s.tVL; seg.tRL = s.tRL; }
+  else if (wasRef) seg.medium = 'water';
+  if (wasRef) { const d = catDefaults(seg); seg.vMax = d.v; seg.rMax = d.R; }
+  if (s.flow && seg.flowMode === 'power') seg.flowMode = 'flow';
+}
+/** Medium gewählt: Leitungstyp passend halten (Kältemittel ↔ Wasser/Glykol/Luft). */
+function mediumChanged(seg, before) {
+  const now = PP.mediaType(seg.medium), was = PP.mediaType(before);
+  if (now === 'ref' && was !== 'ref') { seg.system = 'km_s'; applyPreset(seg); }
+  else if (now !== 'ref' && was === 'ref') {
+    seg.system = 'sonst'; const s = sysOf(seg), d = catDefaults(seg);
+    seg.color = s.color; seg.dash = s.dash; seg.vMax = d.v; seg.rMax = d.R;
+  }
+  if (now === 'glycol' && !(seg.conc >= 10)) seg.conc = 30;
+}
+/** Wechsel Rohrleitung ↔ Lüftungskanal: Verlauf, Beschriftung und Bemerkung bleiben erhalten. */
+function convertKind(seg, kind, cat) {
+  const keep = { id: seg.id, page: seg.page, pts: seg.pts, desc: seg.desc, label: seg.label, extraLen: seg.extraLen };
+  const n = newSegment(kind, seg.pts);
+  Object.keys(seg).forEach((k) => delete seg[k]);
+  Object.assign(seg, n, keep, { cat });
+  const d = catDefaults(seg);
+  seg.vMax = d.v; seg.rMax = d.R; seg.width = kind === 'pipe' ? (cat === 'main' ? 2.5 : 1.5) : (cat === 'main' ? 3 : 2);
+  if (kind === 'pipe') applyPreset(seg);
+  state.segments.forEach((x) => { x.sumIds = (x.sumIds || []).filter((id) => id !== seg.id); });
+  ui.lastUsed[kind] = seg.id;
+}
 const DASHES = {
   solid: '────── Durchgezogen', dashed: '– – – –  Gestrichelt', longdash: '──  ──  Lang gestrichelt',
   dotted: '· · · · · ·  Gepunktet', dashdot: '– · – · –  Strichpunkt'
@@ -173,7 +223,16 @@ function normalizeState(s) {
   if (d) ['pipe', 'duct'].forEach((k) => ['main', 'branch'].forEach((c) => {
     if (d[k] && d[k][c]) Object.assign(out.settings.defaults[k][c], d[k][c]);
   }));
-  out.segments.forEach((g) => { g.label = Object.assign({ show: true, text: '', pos: null }, g.label); g.sumIds = g.sumIds || []; });
+  out.segments.forEach((g) => {
+    g.label = Object.assign({ show: true, text: '', pos: null }, g.label); g.sumIds = g.sumIds || [];
+    if (g.kind !== 'pipe') return;
+    // Übernahme älterer Projektdateien (Medientemperatur + Spreizung, Glykol 30 %)
+    if (g.medium === 'eg30' || g.medium === 'pg30') { g.medium = g.medium.slice(0, 2); g.conc = 30; }
+    if (g.tVL == null) { const T = g.temp != null ? g.temp : 60, dT = g.dT > 0 ? g.dT : 20; g.tVL = T + dT / 2; g.tRL = T - dT / 2; }
+    Object.keys({ conc: 1, tMode: 1, t0: 1, tc: 1, sh: 1, refLine: 1 }).forEach((k) => {
+      if (g[k] == null) g[k] = { conc: 30, tMode: 'rl', t0: -10, tc: 35, sh: 0, refLine: 'suction' }[k];
+    });
+  });
   return out;
 }
 
@@ -230,15 +289,15 @@ function refreshAll() { recompute(); renderSide(); renderTable(); renderStatus()
 function newSegment(kind, pts) {
   const d = state.settings.defaults[kind];
   const base = kind === 'pipe' ? {
-    cat: 'main', system: 'hz_vl', medium: 'water', temp: 60, custom: { rho: 1000, cp: 4.18, nu: 1 },
-    flowMode: 'power', Q: 10, dT: 20, V: 1, series: 'steel_10255', vMax: d.main.v, rMax: d.main.R,
+    cat: 'main', system: 'hz_vl', medium: 'water', conc: 30, tVL: 70, tRL: 50, tMode: 'rl', t0: -10, tc: 35, sh: 0, refLine: 'suction',
+    custom: { rho: 1000, cp: 4.18, nu: 1 }, flowMode: 'power', Q: 10, dT: 20, V: 1, series: 'steel_10255', vMax: d.main.v, rMax: d.main.R,
     zeta: 30, auto: true, manual: 'DN 25', width: 2.5
   } : {
     cat: 'main', system: 'zul', flowMode: 'flow', V: 1000, shape: 'rect', material: 'galv', k: 0.15, airTemp: 20,
     vMax: d.main.v, rMax: d.main.R, hMax: 400, wMax: 0, ratioMax: 4, zeta: 50, auto: true,
     manualD: 315, manualW: 400, manualH: 300, width: 3
   };
-  const tpl = state.segments.find((s) => s.id === ui.lastUsed[kind]);
+  const tpl = state.segments.find((s) => s.id === ui.lastUsed[kind] && s.kind === kind);
   const seg = Object.assign(base, tpl ? JSON.parse(JSON.stringify(tpl)) : {});
   if (seg.flowMode === 'sum') seg.flowMode = kind === 'pipe' ? 'power' : 'flow';
   if (!tpl) { const sy = sysOf(Object.assign({ kind }, seg)); seg.color = sy.color; seg.dash = sy.dash; }
@@ -777,7 +836,7 @@ function fld(label, control, unit) {
 function sec(title, ...kids) { return el('div', { class: 'sec' }, el('h3', {}, title), ...kids); }
 function numIn(obj, key, o) {
   o = o || {};
-  const i = el('input', { type: 'text', class: 'num', inputmode: 'decimal', value: fmtIn(obj[key]), placeholder: o.placeholder || '' });
+  const i = el('input', { type: 'text', class: 'num', inputmode: 'decimal', value: (o.zeroEmpty && !obj[key]) ? '' : fmtIn(obj[key]), placeholder: o.placeholder || '' });
   i.addEventListener('input', () => {
     const v = parseNum(i.value);
     i.classList.toggle('bad', v == null && i.value.trim() !== '');
@@ -837,28 +896,55 @@ function renderSegTab(b) {
   b.append(el('div', { class: 'result', id: 'resCard' }));
 
   // --- Allgemein
+  const sysSel = el('select', {}, [['pipe:main', 'Hauptleitung'], ['pipe:branch', 'Nebenleitung'], ['duct:main', 'Lüftungskanal (Hauptkanal)'], ['duct:branch', 'Lüftungskanal (Nebenkanal)']]
+    .map((o) => el('option', { value: o[0] }, o[1])));
+  sysSel.value = seg.kind + ':' + seg.cat;
+  sysSel.addEventListener('change', () => {
+    const [kind, cat] = sysSel.value.split(':');
+    if (kind !== seg.kind) convertKind(seg, kind, cat);
+    else {
+      seg.cat = cat;
+      if (!isRef(seg)) { seg.vMax = defs[cat].v; seg.rMax = defs[cat].R; }
+      seg.width = isPipe ? (cat === 'main' ? 2.5 : 1.5) : (cat === 'main' ? 3 : 2);
+    }
+    commit(); refreshAll();
+  });
   b.append(sec('Allgemein',
-    fld(isPipe ? 'Leitungstyp' : 'Kanaltyp', segCtl(seg, 'cat', [['main', CAT_NAMES[seg.kind].main], ['branch', CAT_NAMES[seg.kind].branch]], (v) => {
-      seg.vMax = defs[v].v; seg.rMax = defs[v].R;
-      seg.width = isPipe ? (v === 'main' ? 2.5 : 1.5) : (v === 'main' ? 3 : 2);
-    })),
-    fld('System', selIn(seg, 'system', SYSTEMS[seg.kind].map((s) => [s.id, s.name]), () => { const s = sysOf(seg); seg.color = s.color; seg.dash = s.dash; })),
+    fld('System', sysSel),
+    fld('Leitungstyp', selIn(seg, 'system', SYSTEMS[seg.kind].map((s) => [s.id, s.name]), () => applyPreset(seg))),
     fld('Bemerkung', txtIn(seg, 'desc', { placeholder: 'z. B. Strang Nord' }))
   ));
 
   // --- Durchfluss
   const flow = [];
+  const mtype = isPipe ? PP.mediaType(seg.medium) : 'gas';
   const modes = isPipe ? [['power', 'Leistung'], ['flow', 'Volumenstrom'], ['sum', 'Summe']] : [['flow', 'Volumenstrom'], ['sum', 'Summe']];
-  flow.push(fld('Eingabe', segCtl(seg, 'flowMode', modes)));
   if (isPipe) {
-    flow.push(fld('Medium', selIn(seg, 'medium', Object.keys(PP.MEDIA).map((k) => [k, PP.MEDIA[k].name]))));
-    if (seg.medium === 'custom') {
+    const before = seg.medium;
+    flow.push(fld('Medium', selIn(seg, 'medium', ['co2', 'nh3', 'propane', 'water', 'air', 'eg', 'pg', 'custom'].map((k) => [k, PP.MEDIA[k].name]), () => mediumChanged(seg, before))));
+    if (mtype === 'glycol') {
+      flow.push(fld('Konzentration', selIn(seg, 'conc', PP.GLYCOL_CONC.map((c) => [c, c + ' %']), (v) => { seg.conc = Number(v); }), 'Vol.'));
+    }
+    if (mtype === 'ref') {
+      flow.push(fld('Verdampfung t₀', numIn(seg, 't0'), '°C'), fld('Kondensation tc', numIn(seg, 'tc'), '°C'));
+      if (seg.refLine !== 'liquid') flow.push(fld('Überhitzung', numIn(seg, 'sh'), 'K'));
+    } else if (mtype === 'custom') {
       seg.custom = seg.custom || { rho: 1000, cp: 4.18, nu: 1 };
       flow.push(fld('Dichte', numIn(seg.custom, 'rho'), 'kg/m³'), fld('Wärmekapazität', numIn(seg.custom, 'cp'), 'kJ/kgK'),
-        fld('Kin. Viskosität', numIn(seg.custom, 'nu'), 'mm²/s'));
-    } else flow.push(fld('Medientemperatur', numIn(seg, 'temp'), '°C'));
+        fld('Kin. Viskosität', numIn(seg.custom, 'nu'), 'mm²/s'), fld('Spreizung ΔT', numIn(seg, 'dT'), 'K'));
+    } else {
+      flow.push(fld('Temperaturen', segCtl(seg, 'tMode', [['rl', 'VL / RL'], ['dt', 'VL + Spreizung']])));
+      if (seg.tMode === 'dt') {
+        const px = { dT: Math.round(Math.abs(seg.tVL - seg.tRL) * 100) / 100 }, sign = seg.tRL > seg.tVL ? 1 : -1;
+        const upd = () => { seg.tRL = seg.tVL + sign * Math.abs(px.dT); changed(); };
+        flow.push(fld('VL-Temperatur', numIn(seg, 'tVL', { onInput: upd }), '°C'), fld('Spreizung ΔT', numIn(px, 'dT', { onInput: upd }), 'K'));
+      } else flow.push(fld('VL-Temperatur', numIn(seg, 'tVL'), '°C'), fld('RL-Temperatur', numIn(seg, 'tRL'), '°C'));
+    }
+    if (PP.SAT[seg.medium]) flow.push(el('div', { class: 'row-btns', style: 'margin:2px 0 10px' },
+      el('button', { class: 'btn sm', html: icon('table') + 'Dampfdrucktafel ' + escapeHtml(PP.MEDIA[seg.medium].name), onclick: () => showSatTable(seg.medium, mtype === 'ref' ? [seg.t0, seg.tc] : []) })));
   }
-  if (seg.flowMode === 'power') flow.push(fld('Leistung', numIn(seg, 'Q'), 'kW'), fld('Spreizung ΔT', numIn(seg, 'dT'), 'K'));
+  flow.push(fld('Eingabe', segCtl(seg, 'flowMode', modes)));
+  if (seg.flowMode === 'power') flow.push(fld(mtype === 'ref' ? 'Kälteleistung Q₀' : 'Leistung', numIn(seg, 'Q'), 'kW'));
   else if (seg.flowMode === 'flow') flow.push(fld('Volumenstrom', numIn(seg, 'V'), 'm³/h'));
   else {
     const others = state.segments.filter((s) => s.kind === seg.kind && s.id !== seg.id);
@@ -893,8 +979,8 @@ function renderSegTab(b) {
     dim.push(fld('Material', selIn(seg, 'material', Object.keys(PP.DUCT_MATERIALS).map((k) => [k, PP.DUCT_MATERIALS[k].name]), (v) => { seg.k = PP.DUCT_MATERIALS[v].k; })));
     dim.push(fld('Rauigkeit k', numIn(seg, 'k'), 'mm'));
   }
-  dim.push(fld('v max', numIn(seg, 'vMax'), 'm/s'));
-  dim.push(fld('R max (Druckgefälle)', numIn(seg, 'rMax'), 'Pa/m'));
+  dim.push(fld('v max', numIn(seg, 'vMax', { zeroEmpty: true, placeholder: 'ohne Grenze' }), 'm/s'));
+  dim.push(fld('R max (Druckgefälle)', numIn(seg, 'rMax', { zeroEmpty: true, placeholder: 'ohne Grenze' }), 'Pa/m'));
   if (!isPipe && seg.shape === 'rect' && seg.auto !== false) {
     dim.push(fld('Max. Höhe', numIn(seg, 'hMax', { placeholder: 'frei' }), 'mm'));
     dim.push(fld('Max. Breite', numIn(seg, 'wMax', { placeholder: 'frei' }), 'mm'));
@@ -966,8 +1052,12 @@ function renderResult() {
   let sub, extra;
   if (r.kind === 'pipe') {
     sub = `${fmtIn(r.size.da)} × ${fmtIn(r.size.s)} mm · d<sub>i</sub> ${fmt(r.di, 1)} mm`;
-    extra = kv('Volumenstrom', fmtFlow(r.V) + ' m³/h') + kv('Massenstrom', fmt(r.m, 0) + ' kg/h') +
-      (r.Q != null ? kv('Leistung', fmt(r.Q, 1) + ' kW') : kv('Volumenstrom', fmt(r.V / 3.6, 2) + ' l/s')) + kv('Reynolds', fmt(r.Re, 0)) +
+    const f = r.fluid;
+    if (f.type === 'ref') sub += ` · ${f.lineName}`;
+    extra = kv('Volumenstrom', fmtFlow(r.V) + ' m³/h') + kv('Massenstrom', fmt(r.m, r.m < 100 ? 1 : 0) + ' kg/h') +
+      (r.Q != null ? kv('Leistung', fmt(r.Q, 1) + ' kW') : kv('Volumenstrom', fmt(r.V / 3.6, 2) + ' l/s')) + kv('Dichte', fmt(f.rho, f.rho < 100 ? 2 : 0) + ' kg/m³') +
+      (f.type === 'ref' ? kv('p₀ (abs.)', fmt(f.p0, 2) + ' bar') + kv('pc (abs.)', fmt(f.pc, 2) + ' bar') + kv('Δh', fmt(f.dh, 1) + ' kJ/kg') + kv('Δp als ΔT', fmt(r.dTsat, 2) + ' K')
+        : f.type === 'custom' ? '' : kv('Mitteltemp.', fmt(f.Tm, 1) + ' °C') + (f.freeze != null ? kv('Gefrierpunkt', fmt(f.freeze, 1) + ' °C') : kv('Spreizung', fmt(f.dT, 1) + ' K'))) +
       kv('Länge', fmt(r.L, 2) + ' m') + kv('Inhalt', fmt(r.volume, 1) + ' l') +
       kv('Δp Reibung', fmt(r.dpR, 0) + ' Pa') + kv('Δp gesamt', fmt(r.dpTot, 0) + ' Pa');
   } else {
@@ -1015,13 +1105,29 @@ function renderProjectTab(b) {
       }
     }, 'Auf alle Teilstrecken anwenden'))
   ));
-  b.append(el('div', { class: 'warnbox', style: 'margin-top:4px' }, 'Vorauslegung: Die Ergebnisse dienen der Vordimensionierung (Rohrreibung nach Colebrook-White, Einzelwiderstände als prozentualer Zuschlag) und ersetzen keine Rohrnetz- bzw. Kanalnetzberechnung der Ausführungsplanung.'));
+  b.append(el('div', { class: 'warnbox', style: 'margin-top:4px' }, 'Vorauslegung: Die Ergebnisse dienen der Vordimensionierung (Rohrreibung nach Colebrook-White, Einzelwiderstände als prozentualer Zuschlag, Kältemittel im Sättigungszustand ohne Unterkühlung) und ersetzen keine Rohrnetz- bzw. Kanalnetzberechnung der Ausführungsplanung.'));
+}
+
+// ============================================================ Dampfdrucktafel
+function showSatTable(key, marks) {
+  const d = PP.SAT[key], m = $('#modal');
+  const close = () => { m.hidden = true; m.innerHTML = ''; };
+  const near = (t) => (marks || []).some((x) => isFinite(x) && Math.abs(x - t) <= 2.5 && x - t > -2.5);
+  const rows = d.T.map((t, i) => `<tr${near(t) ? ' class="sel"' : ''}><td class="r"><b>${t}</b></td><td class="r">${fmt(d.p[i], d.p[i] < 10 ? 3 : 2)}</td><td class="r">${fmt(d.p[i] - 1.01325, 2)}</td>` +
+    `<td class="r">${fmt(d.rl[i], 1)}</td><td class="r">${fmt(d.rv[i], d.rv[i] < 10 ? 3 : 2)}</td><td class="r">${fmt(d.hl[i], 1)}</td><td class="r">${fmt(d.hv[i], 1)}</td><td class="r">${fmt(d.hv[i] - d.hl[i], 1)}</td></tr>`).join('');
+  const dl = el('div', { class: 'dlg wide sat' },
+    el('h2', {}, 'Dampfdrucktafel ' + d.name),
+    el('p', {}, `Sättigungszustand, kritische Temperatur ${fmt(d.tcrit, 1)} °C. Quelle: CoolProp. Zwischenwerte werden interpoliert.`),
+    el('div', { class: 'drv-list sat', html: '<table><thead><tr><th class="r">t [°C]</th><th class="r">p abs. [bar]</th><th class="r">p Überdr. [bar]</th><th class="r">ρ′ [kg/m³]</th><th class="r">ρ″ [kg/m³]</th><th class="r">h′ [kJ/kg]</th><th class="r">h″ [kJ/kg]</th><th class="r">r [kJ/kg]</th></tr></thead><tbody>' + rows + '</tbody></table>' }),
+    el('div', { class: 'acts' }, el('button', { class: 'btn primary', onclick: close }, 'Schließen')));
+  dl.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Enter') close(); e.stopPropagation(); });
+  m.innerHTML = ''; m.append(dl); m.hidden = false; dl.querySelector('button').focus();
 }
 
 // ============================================================ Tabelle
 function renderTable() {
   const th = (t, r) => `<th${r ? ' class="r"' : ''}>${t}</th>`;
-  $('#tbl thead').innerHTML = '<tr>' + th('Nr.') + th('Art') + th('System') + th('Typ') + th('V̇ [m³/h]', 1) + th('Q [kW]', 1) +
+  $('#tbl thead').innerHTML = '<tr>' + th('Nr.') + th('Art') + th('Leitungstyp') + th('System') + th('V̇ [m³/h]', 1) + th('Q [kW]', 1) +
     th('Dimension') + th('v [m/s]', 1) + th('R [Pa/m]', 1) + th('Länge [m]', 1) + th('Δp ges. [Pa]', 1) + th('Seite', 1) + th('Hinweis') + '</tr>';
   const tb = $('#tbl tbody');
   tb.innerHTML = '';
