@@ -29,7 +29,8 @@ und Projekte dort speichern (Meine Ablage, Für mich freigegeben, Geteilte Ablag
 
 Gespeichert werden wahlweise Projekt, Plan-PDF und Excel in den geöffneten Ordner – jeweils als neue Version mit
 dem Namensschema `JJMMTT_<Projekt>[_Plan|_Vorauslegung]_V001` (Datum vorne, fortlaufende Version hinten; die
-nächste Nummer ergibt sich aus den im Ordner vorhandenen Dateien des Projekts).
+Zählung gehört zum Projekt und läuft auch nach einer Umbenennung oder in einem anderen Ordner weiter; bereits
+gespeicherte Dateien bleiben unverändert).
 
 Die Google-Anmeldung funktioniert nicht per Doppelklick auf die Datei, sondern nur in der Web-App oder über `http://localhost`:
 

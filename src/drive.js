@@ -104,10 +104,12 @@ function driveDatePrefix() {
   const d = new Date(), two = (n) => String(n).padStart(2, '0');
   return two(d.getFullYear() % 100) + two(d.getMonth() + 1) + two(d.getDate());
 }
-/** Nächste freie Versionsnummer: höchste vorhandene V-Nummer dieses Projekts im Ordner + 1. */
-async function driveNextVersion(cur, base) {
-  const re = new RegExp('^\\d{6}_' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:_[A-Za-z]+)?_V(\\d{3,})\\.');
-  let max = 0, token = '';
+/** Nächste Versionsnummer. Die Zählung gehört zum Projekt, nicht zum Namen: maßgeblich sind die im Projekt
+ *  gemerkte letzte Version und die im Ordner vorhandenen Dateien unter dem aktuellen und allen früheren Projektnamen. */
+async function driveNextVersion(cur, bases) {
+  const esc = (b) => b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp('^\\d{6}_(?:' + bases.map(esc).join('|') + ')(?:_[A-Za-z]+)?_V(\\d{3,})\\.');
+  let max = Number(state.project.rev) || 0, token = '';
   for (let page = 0; page < 20; page++) {
     const p = new URLSearchParams({
       q: `'${cur.id}' in parents and trashed=false`, fields: 'nextPageToken,files(name)', pageSize: '1000',
@@ -141,8 +143,11 @@ async function driveSave() {
   toast('Speichere in Google Drive …');
   const done = [];
   try {
-    const base = safeName(state.project.name);
-    const v = 'V' + String(await driveNextVersion(cur, base)).padStart(3, '0'), d = driveDatePrefix();
+    const base = safeName(state.project.name), pr = state.project;
+    const names = Array.from(new Set((pr.revNames || []).concat([base])));
+    const n = await driveNextVersion(cur, names);
+    pr.rev = n; pr.revNames = names; commit();   // vor dem Speichern, damit die Projektdatei ihre Version kennt
+    const v = 'V' + String(n).padStart(3, '0'), d = driveDatePrefix();
     if (what.proj) {
       const j = await driveUpload(`${d}_${base}_${v}.prepipe.json`, 'application/json', projectBlob(), cur.id);
       driveProj = { id: j.id, name: j.name }; done.push(j.name);
