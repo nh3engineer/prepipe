@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrePipe – Vorauslegung Rohrleitungen &amp; Lüftungskanäle</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b6bcb'/%3E%3Cpath d='M14 46h20V20h16' fill='none' stroke='%23fff' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='20' r='5' fill='%23ffb020'/%3E%3C/svg%3E">
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" width="28" height="28"><rect width="64" height="64" rx="14" fill="#0b6bcb"/><path d="M14 46h20V20h16" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="20" r="5" fill="#ffb020"/></svg>
+    <div class="brand-txt"><b>PrePipe</b><span>Vorauslegung</span></div>
+  </div>
+  <input id="projName" class="proj-name" placeholder="Projektname" spellcheck="false" aria-label="Projektname">
+  <div class="tb-group">
+    <button class="tb" id="btnNew" title="Neues Projekt"></button>
+    <button class="tb" id="btnOpenPlan" title="Plan öffnen (PDF oder Bild)"></button>
+    <button class="tb" id="btnOpenProj" title="Projekt öffnen"></button>
+    <button class="tb" id="btnSave" title="Projekt speichern (Strg+S)"></button>
+  </div>
+  <div class="tb-group">
+    <button class="tb icon" id="btnUndo" title="Rückgängig (Strg+Z)"></button>
+    <button class="tb icon" id="btnRedo" title="Wiederholen (Strg+Y)"></button>
+  </div>
+  <div class="spacer"></div>
+  <div class="tb-group">
+    <button class="tb" id="btnPlanPdf" title="Plan mit Leitungen als PDF exportieren"></button>
+    <button class="tb" id="btnPlanPng" title="Aktuelle Seite als Bild exportieren"></button>
+    <button class="tb primary" id="btnExcel" title="Alle Daten als Excel exportieren"></button>
+  </div>
+  <button class="tb icon" id="btnTheme" title="Hell / Dunkel"></button>
+</header>
+
+<div class="main">
+  <nav class="tools" id="tools"></nav>
+
+  <section class="center">
+    <div class="stage" id="stage">
+      <canvas id="cv"></canvas>
+      <div class="hint" id="hint"></div>
+      <div class="pagebar" id="pagebar"></div>
+      <div class="welcome" id="welcome">
+        <div class="welcome-card">
+          <svg viewBox="0 0 64 64" width="56" height="56"><rect width="64" height="64" rx="14" fill="#0b6bcb"/><path d="M14 46h20V20h16" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="20" r="5" fill="#ffb020"/></svg>
+          <h1>Vorauslegung starten</h1>
+          <p>PDF-Plan hierher ziehen oder öffnen, Leitungsverlauf einzeichnen –<br>Nennweiten und Kanalquerschnitte werden automatisch dimensioniert.</p>
+          <div class="welcome-actions">
+            <button class="btn primary" id="wOpenPlan">Plan öffnen (PDF / Bild)</button>
+            <button class="btn" id="wOpenProj">Projekt öffnen</button>
+            <button class="btn ghost" id="wBlank">Leeres Blatt</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tablepanel" id="tablepanel">
+      <div class="tp-head">
+        <button class="tp-toggle" id="tpToggle" title="Tabelle ein-/ausblenden"></button>
+        <b>Teilstrecken</b>
+        <span class="tp-sum" id="tpSum"></span>
+      </div>
+      <div class="tp-body"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="tabs">
+      <button class="tab active" data-tab="seg">Teilstrecke</button>
+      <button class="tab" data-tab="proj">Projekt &amp; Einstellungen</button>
+    </div>
+    <div class="side-body" id="sideBody"></div>
+  </aside>
+</div>
+
+<footer class="status">
+  <span id="stTool"></span>
+  <span class="sep"></span>
+  <span>Maßstab <select id="scaleSel" title="Planmaßstab der aktuellen Seite"></select></span>
+  <button class="st-btn" id="stOrtho" title="Winkelfang 45° (Umschalt-Taste kehrt um)">Ortho</button>
+  <button class="st-btn" id="stSnap" title="Fang an Punkten und Linien">Fang</button>
+  <span class="spacer"></span>
+  <span id="stPos"></span>
+  <span class="sep"></span>
+  <span id="stZoom"></span>
+  <span class="badge-va">VORAUSLEGUNG</span>
+</footer>
+
+<input type="file" id="filePlan" accept=".pdf,application/pdf,image/png,image/jpeg" hidden>
+<input type="file" id="fileProj" accept=".json,.prepipe,application/json" hidden>
+<div id="toasts"></div>
+<div id="modal" class="modal" hidden></div>
+
+<!--__LIBS__-->
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>

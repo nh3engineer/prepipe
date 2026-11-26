@@ -1,0 +1,26 @@
+{
+  "name": "prepipe",
+  "version": "1.0.0",
+  "description": "Vorauslegung von Rohrleitungen und Lüftungskanälen auf PDF-Plänen",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/calc.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nh3engineer/prepipe.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/nh3engineer/prepipe/issues"
+  },
+  "homepage": "https://github.com/nh3engineer/prepipe#readme",
+  "devDependencies": {
+    "exceljs": "^4.4.0",
+    "jspdf": "^2.5.2",
+    "pdfjs-dist": "^3.11.174"
+  },
+  "private": true
+}
