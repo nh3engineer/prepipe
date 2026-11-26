@@ -214,6 +214,30 @@ td.warn { color: var(--warn); max-width: 260px; overflow: hidden; text-overflow:
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 6px; border: 2px solid var(--panel); }
 
+/* ------------------------------------------------ Google Drive */
+.dlg.wide { width: 640px; }
+.dlg ol { margin: 0 0 14px; padding-left: 18px; color: var(--muted); }
+.dlg ol li { margin-bottom: 4px; }
+.dlg code { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--text); user-select: all; }
+.dlg .lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.dlg .fc input { height: 32px; }
+.drv-top { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+.drv-top .seg-ctl { width: auto; flex: none; }
+.drv-top .seg-ctl button { padding: 0 10px; }
+.drv-top input { flex: 1; min-width: 0; height: 30px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--panel); padding: 0 10px; outline: none; }
+.drv-top input:focus { border-color: var(--accent); }
+.drv-crumbs { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; margin-bottom: 8px; font-size: 12.5px; color: var(--muted); }
+.drv-crumbs button { border: 0; background: transparent; color: var(--accent); padding: 2px 4px; border-radius: 5px; }
+.drv-crumbs button:hover { background: var(--accent-soft); }
+.drv-list { border: 1px solid var(--line); border-radius: 10px; height: 340px; overflow: auto; margin-bottom: 14px; }
+.drv-row { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 8px 12px; text-align: left; }
+.drv-row:hover { background: var(--accent-soft); }
+.drv-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drv-row .mt { color: var(--muted); font-size: 12px; flex: none; font-variant-numeric: tabular-nums; }
+.drv-row.folder svg.ic { color: var(--orange); }
+.drv-msg { padding: 40px 16px; text-align: center; color: var(--muted); }
+.dlg .acts .grow { margin-right: auto; }
+
 </style>
 </head>
 <body>
@@ -228,6 +252,7 @@ td.warn { color: var(--warn); max-width: 260px; overflow: hidden; text-overflow:
     <button class="tb" id="btnOpenPlan" title="Plan öffnen (PDF oder Bild)"></button>
     <button class="tb" id="btnOpenProj" title="Projekt öffnen"></button>
     <button class="tb" id="btnSave" title="Projekt speichern (Strg+S)"></button>
+    <button class="tb" id="btnDrive" title="Google Drive: Plan oder Projekt laden, Projekt speichern"></button>
   </div>
   <div class="tb-group">
     <button class="tb icon" id="btnUndo" title="Rückgängig (Strg+Z)"></button>
@@ -1116,7 +1141,10 @@ const ICONS = {
   chevd: 'M6 9l6 6 6-6',
   chevl: 'M15 6l-6 6 6 6',
   chevr: 'M9 6l6 6-6 6',
-  cursor: 'M5 3l14 7-6 2-2 6z'
+  cursor: 'M5 3l14 7-6 2-2 6z',
+  cloud: 'M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.6a4.2 4.2 0 0 1 .4 8.4z',
+  file: 'M6 2h9l5 5v15H6z M15 2v5h5',
+  gear: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1'
 };
 const icon = (n) => `<svg class="ic" viewBox="0 0 24 24"><path d="${ICONS[n]}"/></svg>`;
 
@@ -2174,17 +2202,22 @@ function b64decode(str) {
   for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
   return a;
 }
-function saveProject() {
+let driveProj = null; // zuletzt aus Google Drive geladene / dort gespeicherte Projektdatei
+function projectBlob() {
   const data = {
     app: 'PrePipe', version: 1, saved: new Date().toISOString(), state,
     bg: bg.type ? { type: bg.type, name: bg.name, mime: bg.mime, data: bg.bytes ? b64encode(bg.bytes) : null } : null
   };
-  downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), safeName(state.project.name) + '.prepipe.json');
+  return new Blob([JSON.stringify(data)], { type: 'application/json' });
+}
+function saveProject() {
+  downloadBlob(projectBlob(), safeName(state.project.name) + '.prepipe.json');
   toast('Projekt gespeichert (inkl. Plan).', 'ok');
 }
 async function loadProjectData(data, quiet) {
   if (!data || data.app !== 'PrePipe' || !data.state) throw new Error('Keine gültige PrePipe-Projektdatei.');
   state = normalizeState(data.state);
+  driveProj = null;
   ui.sel = null; ui.drawing = null; ui.lastUsed = {};
   $('#projName').value = state.project.name;
   if (data.bg && data.bg.type) {
@@ -2203,7 +2236,7 @@ async function newProject() {
     const ok = await dialog({ title: 'Neues Projekt', text: 'Das aktuelle Projekt wird geschlossen. Nicht gespeicherte Änderungen gehen verloren.', okText: 'Neues Projekt' });
     if (!ok) return;
   }
-  state = freshState(); ui.sel = null; ui.drawing = null; ui.lastUsed = {};
+  state = freshState(); ui.sel = null; ui.drawing = null; ui.lastUsed = {}; driveProj = null;
   bg.type = null; bg.bytes = null; bg.pdf = null; bg.page = null; bg.base = null; bg.sharp = null; bg.name = '';
   $('#projName').value = ''; $('#welcome').hidden = false;
   bgDirty = true; resetHistory(); setTool('select'); refreshAll(); scheduleAutosave();
@@ -2299,6 +2332,232 @@ function init() {
   resetHistory(); setTool('select'); refreshAll();
   restoreSession();
 }
+
+;
+/* PrePipe – Google Drive: Pläne/Projekte laden, Projekt speichern.
+ * Nutzt Google Identity Services (Anmeldung im Browser) und die Drive-REST-API.
+ * Voraussetzung: App läuft über http(s) (z. B. http://localhost:8765) und eine eigene OAuth-Client-ID ist hinterlegt. */
+'use strict';
+
+const DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
+const DRIVE_TYPES = "(mimeType='application/vnd.google-apps.folder' or mimeType='application/pdf' or mimeType='image/png' or mimeType='image/jpeg' or name contains '.prepipe')";
+const FOLDER = 'application/vnd.google-apps.folder';
+const drv = { token: null, exp: 0, client: null, clientFor: '', stack: [], root: 'my', query: '', seq: 0 };
+const cfgGet = (k) => { try { return localStorage.getItem('prepipe-' + k) || ''; } catch (e) { return ''; } };
+const cfgSet = (k, v) => { try { localStorage.setItem('prepipe-' + k, v); } catch (e) { /* egal */ } };
+
+function loadGis() {
+  if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = el('script', { src: 'https://accounts.google.com/gsi/client' });
+    s.onload = res;
+    s.onerror = () => rej(new Error('Google-Anmeldung konnte nicht geladen werden (Internetverbindung?).'));
+    document.head.append(s);
+  });
+}
+
+/** Liefert ein gültiges Zugriffstoken; öffnet bei Bedarf das Google-Anmeldefenster. */
+async function driveToken(force) {
+  if (!force && drv.token && Date.now() < drv.exp) return drv.token;
+  const id = cfgGet('gclient');
+  await loadGis();
+  return new Promise((res, rej) => {
+    if (!drv.client || drv.clientFor !== id) {
+      drv.client = google.accounts.oauth2.initTokenClient({ client_id: id, scope: DRIVE_SCOPES, callback: () => { } });
+      drv.clientFor = id;
+    }
+    drv.client.callback = (r) => {
+      if (r.error) return rej(new Error('Anmeldung abgelehnt: ' + (r.error_description || r.error)));
+      drv.token = r.access_token; drv.exp = Date.now() + (Number(r.expires_in || 3600) - 90) * 1000;
+      res(drv.token);
+    };
+    drv.client.error_callback = (e) => rej(new Error(e && e.type === 'popup_closed' ? 'Anmeldung abgebrochen.'
+      : e && e.type === 'popup_failed_to_open' ? 'Anmeldefenster wurde blockiert – bitte Pop-ups für diese Seite erlauben.' : 'Anmeldung fehlgeschlagen.'));
+    drv.client.requestAccessToken({ prompt: '', login_hint: cfgGet('gaccount') || undefined });
+  });
+}
+
+async function driveFetch(path, opts) {
+  opts = opts || {};
+  const token = await driveToken();
+  const r = await fetch('https://www.googleapis.com/' + path, Object.assign({}, opts, { headers: Object.assign({ Authorization: 'Bearer ' + token }, opts.headers) }));
+  if (r.status === 401) { drv.token = null; throw new Error('Sitzung abgelaufen – bitte erneut versuchen.'); }
+  if (!r.ok) {
+    let msg = 'HTTP ' + r.status;
+    try { msg = (await r.json()).error.message || msg; } catch (e) { /* egal */ }
+    const err = new Error(msg); err.status = r.status; throw err;
+  }
+  return r;
+}
+
+const ROOTS = {
+  my: { name: 'Meine Ablage', id: 'root' },
+  shared: { name: 'Für mich freigegeben', special: 'shared' },
+  drives: { name: 'Geteilte Ablagen', special: 'drives' }
+};
+
+async function driveList() {
+  const cur = drv.stack[drv.stack.length - 1];
+  const esc = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  if (cur.special === 'drives' && !drv.query) {
+    const j = await (await driveFetch('drive/v3/drives?pageSize=100&fields=drives(id,name)')).json();
+    return (j.drives || []).map((d) => ({ id: d.id, name: d.name, mimeType: FOLDER, driveId: d.id }));
+  }
+  let q;
+  if (drv.query) q = `name contains '${esc(drv.query)}' and trashed=false and ${DRIVE_TYPES}`;
+  else if (cur.special === 'shared') q = `sharedWithMe and trashed=false and ${DRIVE_TYPES}`;
+  else q = `'${esc(cur.id)}' in parents and trashed=false and ${DRIVE_TYPES}`;
+  const p = new URLSearchParams({
+    q, fields: 'files(id,name,mimeType,modifiedTime,size)', orderBy: 'folder,name_natural', pageSize: '300',
+    supportsAllDrives: 'true', includeItemsFromAllDrives: 'true'
+  });
+  if (cur.driveId) { p.set('corpora', 'drive'); p.set('driveId', cur.driveId); }
+  else if (drv.query) p.set('corpora', 'allDrives');
+  const j = await (await driveFetch('drive/v3/files?' + p)).json();
+  return (j.files || []).map((f) => Object.assign(f, { driveId: cur.driveId }));
+}
+
+async function driveOpenFile(f) {
+  closeDrive();
+  toast(`„${f.name}“ wird aus Google Drive geladen …`);
+  try {
+    const r = await driveFetch(`drive/v3/files/${encodeURIComponent(f.id)}?alt=media&supportsAllDrives=true`);
+    const buf = await r.arrayBuffer();
+    if (/\.prepipe(\.json)?$|\.json$/i.test(f.name)) {
+      await loadProjectData(JSON.parse(new TextDecoder().decode(buf)));
+      driveProj = { id: f.id, name: f.name };
+    } else await openPlanFile(new File([buf], f.name, { type: f.mimeType }));
+  } catch (e) { console.error(e); toast('Laden aus Google Drive fehlgeschlagen: ' + e.message, 'err'); }
+}
+
+async function driveSave(asNew) {
+  const cur = drv.stack[drv.stack.length - 1];
+  const blob = projectBlob();
+  try {
+    if (!asNew && driveProj) {
+      try {
+        await driveFetch(`upload/drive/v3/files/${encodeURIComponent(driveProj.id)}?uploadType=media&supportsAllDrives=true`,
+          { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: blob });
+        closeDrive(); toast(`In Google Drive aktualisiert: ${driveProj.name}`, 'ok'); return;
+      } catch (e) {
+        if (e.status !== 403 && e.status !== 404) throw e;
+        if (cur.special) throw new Error('Diese Datei kann nicht überschrieben werden. Bitte einen Ordner öffnen und „Als neue Datei speichern“ wählen.');
+      }
+    }
+    if (cur.special) throw new Error('Bitte zuerst einen Ordner öffnen.');
+    const name = safeName(state.project.name) + '.prepipe.json';
+    const b = 'prepipe' + uid() + uid();
+    const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
+      JSON.stringify({ name, parents: [cur.id], mimeType: 'application/json' }),
+      `\r\n--${b}\r\nContent-Type: application/json\r\n\r\n`, blob, `\r\n--${b}--`]);
+    const j = await (await driveFetch('upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name',
+      { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body })).json();
+    driveProj = { id: j.id, name: j.name };
+    closeDrive(); toast(`In Google Drive gespeichert: ${j.name} (Ordner „${cur.name}“)`, 'ok');
+  } catch (e) { console.error(e); toast('Speichern in Google Drive fehlgeschlagen: ' + e.message, 'err'); }
+}
+
+function closeDrive() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; drv.seq++; }
+
+function renderDrive() {
+  const m = $('#modal'), cur = drv.stack[drv.stack.length - 1];
+  const list = el('div', { class: 'drv-list' }, el('div', { class: 'drv-msg' }, 'Lade …'));
+  const search = el('input', { type: 'text', placeholder: 'In Google Drive suchen …', value: drv.query });
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { drv.query = search.value.trim(); renderDrive(); } e.stopPropagation(); });
+  const setRoot = (k) => { drv.root = k; drv.query = ''; drv.stack = [Object.assign({}, ROOTS[k])]; renderDrive(); };
+  const crumbs = el('div', { class: 'drv-crumbs' }, drv.query
+    ? [el('span', {}, `Suche nach „${drv.query}“ `), el('button', { onclick: () => { drv.query = ''; renderDrive(); } }, 'Suche beenden')]
+    : drv.stack.flatMap((s, i) => [i ? ' › ' : null, el('button', { onclick: () => { drv.stack = drv.stack.slice(0, i + 1); renderDrive(); } }, s.name)]));
+  const canSave = !cur.special && !drv.query;
+  const d = el('div', { class: 'dlg wide' },
+    el('h2', {}, 'Google Drive'),
+    el('div', { class: 'drv-top' },
+      el('div', { class: 'seg-ctl' }, Object.keys(ROOTS).map((k) => el('button', { class: drv.root === k ? 'on' : '', onclick: () => setRoot(k) }, ROOTS[k].name))),
+      search),
+    crumbs, list,
+    el('div', { class: 'acts' },
+      el('button', { class: 'btn ghost grow', html: icon('gear') + 'Einrichtung', onclick: () => driveSetup() }),
+      el('button', { class: 'btn', onclick: closeDrive }, 'Schließen'),
+      driveProj ? el('button', { class: 'btn', title: driveProj.name, onclick: () => driveSave(false) }, 'Projekt aktualisieren') : null,
+      el('button', { class: 'btn primary', disabled: !canSave, title: canSave ? '' : 'Zum Speichern einen Ordner öffnen', onclick: () => driveSave(true) }, 'Projekt hier speichern')));
+  d.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrive(); });
+  m.innerHTML = ''; m.append(d); m.hidden = false;
+  const seq = ++drv.seq;
+  driveList().then((files) => {
+    if (seq !== drv.seq) return;
+    list.innerHTML = '';
+    if (!files.length) { list.append(el('div', { class: 'drv-msg' }, 'Keine Ordner, PDF-Pläne, Bilder oder PrePipe-Projekte gefunden.')); return; }
+    files.forEach((f) => {
+      const isF = f.mimeType === FOLDER;
+      list.append(el('button', {
+        class: 'drv-row' + (isF ? ' folder' : ''), onclick: () => {
+          if (!isF) return driveOpenFile(f);
+          if (drv.query) { drv.query = ''; drv.stack = [Object.assign({}, ROOTS[drv.root])]; }
+          drv.stack.push({ id: f.id, name: f.name, driveId: f.driveId || cur.driveId }); renderDrive();
+        }
+      }, el('span', { html: icon(isF ? 'folder' : /pdf|image/.test(f.mimeType) ? 'plan' : 'file') }), el('span', { class: 'nm' }, f.name),
+      el('span', { class: 'mt' }, isF ? '' : [f.size ? fmt(f.size / 1048576, 1) + ' MB' : '', f.modifiedTime ? deDate(f.modifiedTime) : ''].filter(Boolean).join(' · '))));
+    });
+  }).catch((e) => {
+    if (seq !== drv.seq) return;
+    console.error(e);
+    list.innerHTML = ''; list.append(el('div', { class: 'drv-msg' }, 'Google Drive konnte nicht gelesen werden: ' + e.message));
+  });
+}
+
+/** Einrichtungsdialog: Client-ID und Google-Konto (werden nur lokal in diesem Browser gespeichert). */
+function driveSetup() {
+  return new Promise((resolve) => {
+    const m = $('#modal'), origin = location.origin;
+    const idIn = el('input', { type: 'text', value: cfgGet('gclient'), placeholder: '…apps.googleusercontent.com', spellcheck: 'false' });
+    const accIn = el('input', { type: 'text', value: cfgGet('gaccount'), placeholder: 'name@gmail.com', spellcheck: 'false' });
+    const done = (ok) => {
+      if (ok) {
+        const id = idIn.value.trim();
+        if (!/\.apps\.googleusercontent\.com$/.test(id)) { idIn.classList.add('bad'); idIn.focus(); return; }
+        cfgSet('gclient', id); cfgSet('gaccount', accIn.value.trim());
+        drv.token = null; drv.client = null;
+      }
+      m.hidden = true; m.innerHTML = ''; resolve(ok);
+    };
+    const d = el('div', { class: 'dlg wide' },
+      el('h2', {}, 'Google Drive einrichten'),
+      el('p', {}, 'Einmalig nötig: Google verlangt für den Zugriff auf Drive eine eigene Client-ID. Sie wird nur in diesem Browser gespeichert.'),
+      el('ol', {
+        html: '<li>In der Google Cloud Console (console.cloud.google.com) ein Projekt anlegen und die <b>Google Drive API</b> aktivieren.</li>' +
+          '<li>OAuth-Zustimmungsbildschirm einrichten (Typ „Extern“, Status „Test“) und das eigene Google-Konto als Testnutzer eintragen.</li>' +
+          `<li>Anmeldedaten → <b>OAuth-Client-ID</b> → Typ „Webanwendung“ → Autorisierte JavaScript-Quelle: <code>${escapeHtml(origin)}</code></li>` +
+          '<li>Die erzeugte Client-ID unten einfügen.</li>'
+      }),
+      el('span', { class: 'lbl' }, 'OAuth-Client-ID'), el('div', { class: 'fc' }, idIn),
+      el('span', { class: 'lbl' }, 'Google-Konto (wird bei der Anmeldung vorausgewählt)'), el('div', { class: 'fc' }, accIn),
+      el('div', { class: 'acts' }, el('button', { class: 'btn', onclick: () => done(false) }, 'Abbrechen'),
+        el('button', { class: 'btn primary', onclick: () => done(true) }, 'Speichern & verbinden')));
+    d.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); e.stopPropagation(); });
+    m.innerHTML = ''; m.append(d); m.hidden = false; idIn.focus();
+  }).then((ok) => { if (ok) openDrive(); return ok; });
+}
+
+async function openDrive() {
+  if (!/^https?:$/.test(location.protocol)) {
+    await dialog({
+      title: 'Google Drive', cancelText: 'Schließen', okText: 'Verstanden',
+      text: 'Die Google-Anmeldung funktioniert nur, wenn die App über http://localhost läuft – nicht per Doppelklick auf die Datei. ' +
+        'Bitte die App mit „PrePipe-starten-GoogleDrive.bat“ starten. Alternative ohne Einrichtung: „Google Drive für Desktop“ installieren, ' +
+        'dann erscheinen die Drive-Dateien als Laufwerk und lassen sich über „Plan öffnen“ / „Projekt öffnen“ laden.'
+    });
+    return;
+  }
+  if (!cfgGet('gclient')) { driveSetup(); return; }
+  try {
+    await driveToken();
+    if (!drv.stack.length) drv.stack = [Object.assign({}, ROOTS[drv.root])];
+    renderDrive();
+  } catch (e) { console.error(e); toast(e.message, 'err'); }
+}
+
+$('#btnDrive').innerHTML = icon('cloud') + '<span>Google Drive</span>';
+$('#btnDrive').onclick = openDrive;
 
 ;
 /* PrePipe – Exporte: Excel (alle Parameter) und Plan (PDF / PNG) */

@@ -40,7 +40,10 @@ const ICONS = {
   chevd: 'M6 9l6 6 6-6',
   chevl: 'M15 6l-6 6 6 6',
   chevr: 'M9 6l6 6-6 6',
-  cursor: 'M5 3l14 7-6 2-2 6z'
+  cursor: 'M5 3l14 7-6 2-2 6z',
+  cloud: 'M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.6a4.2 4.2 0 0 1 .4 8.4z',
+  file: 'M6 2h9l5 5v15H6z M15 2v5h5',
+  gear: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1'
 };
 const icon = (n) => `<svg class="ic" viewBox="0 0 24 24"><path d="${ICONS[n]}"/></svg>`;
 
@@ -1098,17 +1101,22 @@ function b64decode(str) {
   for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
   return a;
 }
-function saveProject() {
+let driveProj = null; // zuletzt aus Google Drive geladene / dort gespeicherte Projektdatei
+function projectBlob() {
   const data = {
     app: 'PrePipe', version: 1, saved: new Date().toISOString(), state,
     bg: bg.type ? { type: bg.type, name: bg.name, mime: bg.mime, data: bg.bytes ? b64encode(bg.bytes) : null } : null
   };
-  downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), safeName(state.project.name) + '.prepipe.json');
+  return new Blob([JSON.stringify(data)], { type: 'application/json' });
+}
+function saveProject() {
+  downloadBlob(projectBlob(), safeName(state.project.name) + '.prepipe.json');
   toast('Projekt gespeichert (inkl. Plan).', 'ok');
 }
 async function loadProjectData(data, quiet) {
   if (!data || data.app !== 'PrePipe' || !data.state) throw new Error('Keine gültige PrePipe-Projektdatei.');
   state = normalizeState(data.state);
+  driveProj = null;
   ui.sel = null; ui.drawing = null; ui.lastUsed = {};
   $('#projName').value = state.project.name;
   if (data.bg && data.bg.type) {
@@ -1127,7 +1135,7 @@ async function newProject() {
     const ok = await dialog({ title: 'Neues Projekt', text: 'Das aktuelle Projekt wird geschlossen. Nicht gespeicherte Änderungen gehen verloren.', okText: 'Neues Projekt' });
     if (!ok) return;
   }
-  state = freshState(); ui.sel = null; ui.drawing = null; ui.lastUsed = {};
+  state = freshState(); ui.sel = null; ui.drawing = null; ui.lastUsed = {}; driveProj = null;
   bg.type = null; bg.bytes = null; bg.pdf = null; bg.page = null; bg.base = null; bg.sharp = null; bg.name = '';
   $('#projName').value = ''; $('#welcome').hidden = false;
   bgDirty = true; resetHistory(); setTool('select'); refreshAll(); scheduleAutosave();

@@ -14,6 +14,25 @@ Die App ist eine einzige Datei: **`dist/PrePipe.html`** (alle Bibliotheken einge
 Die letzte Sitzung wird beim Start automatisch wiederhergestellt. Projekte lassen sich zusätzlich
 als Datei (`.prepipe.json`, inklusive Plan) speichern und wieder öffnen.
 
+## Google Drive
+
+Über den Knopf **Google Drive** lassen sich Pläne (PDF/Bild) und PrePipe-Projekte direkt aus Drive laden
+und Projekte dort speichern (Meine Ablage, Für mich freigegeben, Geteilte Ablagen, Suche).
+
+Die Google-Anmeldung funktioniert nicht per Doppelklick auf die Datei, sondern nur über `http://localhost`:
+
+1. App mit **`PrePipe-starten-GoogleDrive.bat`** starten (liefert die App lokal unter `http://localhost:8765` aus).
+2. Einmalig in der Google Cloud Console: Projekt anlegen, **Google Drive API** aktivieren, OAuth-Zustimmungsbildschirm
+   (Extern, Test) mit dem eigenen Konto als Testnutzer, dann **OAuth-Client-ID** vom Typ „Webanwendung“ mit der
+   autorisierten JavaScript-Quelle `http://localhost:8765` erstellen.
+3. In der App auf **Google Drive** klicken, Client-ID und Google-Konto eintragen.
+
+Client-ID und Konto werden nur lokal im Browser gespeichert. Angeforderte Rechte: Drive lesen sowie Dateien
+schreiben, die die App selbst angelegt hat.
+
+Ohne Einrichtung geht es auch mit „Google Drive für Desktop“: Die Drive-Dateien erscheinen dann als Laufwerk
+und lassen sich über „Plan öffnen“ / „Projekt öffnen“ laden.
+
 ## Funktionen
 
 - PDF-Pläne (mehrseitig) oder Bilder als Hintergrund, Maßstab wählen oder über Referenzstrecke kalibrieren
