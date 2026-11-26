@@ -280,8 +280,8 @@ function buildSatSheets(wb) {
   });
 }
 
-async function exportExcel() {
-  try {
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+async function buildExcelBlob() {
     recompute();
     const wb = new ExcelJS.Workbook();
     wb.creator = 'PrePipe'; wb.created = new Date(); wb.title = 'Vorauslegung ' + (state.project.name || '');
@@ -291,9 +291,13 @@ async function exportExcel() {
     buildSummarySheet(wb);
     buildSatSheets(wb);
     buildProjectSheet(wb);
-    const buf = await wb.xlsx.writeBuffer();
+    return new Blob([await wb.xlsx.writeBuffer()], { type: XLSX_MIME });
+}
+async function exportExcel() {
+  try {
+    const blob = await buildExcelBlob();
     const name = `Vorauslegung_${safeName(state.project.name)}_${state.project.date || new Date().toISOString().slice(0, 10)}.xlsx`;
-    downloadBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
+    downloadBlob(blob, name);
     toast(`Excel exportiert: ${name}`, 'ok');
   } catch (e) { console.error(e); toast('Excel-Export fehlgeschlagen: ' + e.message, 'err'); }
 }
@@ -372,6 +376,12 @@ async function exportPlan(kind) {
     }
     toast('Plan-PDF wird erstellt …');
     await new Promise((r) => setTimeout(r, 30));
+    downloadBlob(await buildPlanPdfBlob(), base + '_Plan.pdf');
+    toast('Plan-PDF exportiert.', 'ok');
+  } catch (e) { console.error(e); toast('Plan-Export fehlgeschlagen: ' + e.message, 'err'); }
+}
+async function buildPlanPdfBlob() {
+    recompute();
     let pages = Array.from(new Set(state.segments.map((s) => s.page))).filter((i) => i < bg.numPages).sort((a, b) => a - b);
     if (!pages.length) pages = [state.curPage];
     let doc = null;
@@ -383,9 +393,7 @@ async function exportPlan(kind) {
       doc.addImage(r.canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, r.w, r.h, undefined, 'FAST');
     }
     doc.setProperties({ title: 'Vorauslegung ' + (state.project.name || ''), subject: 'Vorauslegung', creator: 'PrePipe' });
-    downloadBlob(doc.output('blob'), base + '_Plan.pdf');
-    toast('Plan-PDF exportiert.', 'ok');
-  } catch (e) { console.error(e); toast('Plan-Export fehlgeschlagen: ' + e.message, 'err'); }
+    return doc.output('blob');
 }
 
 init();

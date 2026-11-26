@@ -236,3 +236,6 @@ td.warn { color: var(--warn); max-width: 260px; overflow: hidden; text-overflow:
 .dlg.sat { width: 780px; }
 .drv-list.sat th { text-transform: none; font-size: 12px; }
 .seg-ctl button { padding: 0 4px; font-size: 12px; }
+.drv-save { display: flex; align-items: center; gap: 14px; margin: -4px 0 14px; flex-wrap: wrap; }
+.drv-save .check { margin: 0; }
+.drv-save .mut { color: var(--muted); font-size: 12px; margin-left: auto; }

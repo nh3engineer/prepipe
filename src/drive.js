@@ -6,7 +6,7 @@
 const DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 const DRIVE_TYPES = "(mimeType='application/vnd.google-apps.folder' or mimeType='application/pdf' or mimeType='image/png' or mimeType='image/jpeg' or name contains '.prepipe')";
 const FOLDER = 'application/vnd.google-apps.folder';
-const drv = { token: null, exp: 0, client: null, clientFor: '', stack: [], root: 'my', query: '', seq: 0 };
+const drv = { token: null, exp: 0, client: null, clientFor: '', stack: [], root: 'my', query: '', seq: 0, what: { proj: true, pdf: true, xlsx: true } };
 const cfgGet = (k) => { try { return localStorage.getItem('prepipe-' + k) || ''; } catch (e) { return ''; } };
 const cfgSet = (k, v) => { try { localStorage.setItem('prepipe-' + k, v); } catch (e) { /* egal */ } };
 
@@ -72,7 +72,7 @@ async function driveList() {
   else if (cur.special === 'shared') q = `sharedWithMe and trashed=false and ${DRIVE_TYPES}`;
   else q = `'${esc(cur.id)}' in parents and trashed=false and ${DRIVE_TYPES}`;
   const p = new URLSearchParams({
-    q, fields: 'files(id,name,mimeType,modifiedTime,size)', orderBy: 'folder,name_natural', pageSize: '300',
+    q, fields: 'files(id,name,mimeType,modifiedTime,size,parents)', orderBy: 'folder,name_natural', pageSize: '300',
     supportsAllDrives: 'true', includeItemsFromAllDrives: 'true'
   });
   if (cur.driveId) { p.set('corpora', 'drive'); p.set('driveId', cur.driveId); }
@@ -82,6 +82,11 @@ async function driveList() {
 }
 
 async function driveOpenFile(f) {
+  const here = drv.stack[drv.stack.length - 1];
+  if ((drv.query || here.special) && f.parents && f.parents[0]) {
+    // Datei über Suche/Freigaben geöffnet: ihren Ordner merken, damit dort gespeichert werden kann
+    drv.query = ''; drv.stack = [Object.assign({}, ROOTS[drv.root]), { id: f.parents[0], name: 'Ordner von „' + f.name + '“', driveId: f.driveId }];
+  }
   closeDrive();
   toast(`„${f.name}“ wird aus Google Drive geladen …`);
   try {
@@ -94,31 +99,61 @@ async function driveOpenFile(f) {
   } catch (e) { console.error(e); toast('Laden aus Google Drive fehlgeschlagen: ' + e.message, 'err'); }
 }
 
-async function driveSave(asNew) {
-  const cur = drv.stack[drv.stack.length - 1];
-  const blob = projectBlob();
+/** Dateinamen: JJMMTT_<Projekt>[_Art]_V001 – Datum vorne, fortlaufende Version hinten. */
+function driveDatePrefix() {
+  const d = new Date(), two = (n) => String(n).padStart(2, '0');
+  return two(d.getFullYear() % 100) + two(d.getMonth() + 1) + two(d.getDate());
+}
+/** Nächste freie Versionsnummer: höchste vorhandene V-Nummer dieses Projekts im Ordner + 1. */
+async function driveNextVersion(cur, base) {
+  const re = new RegExp('^\\d{6}_' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:_[A-Za-z]+)?_V(\\d{3,})\\.');
+  let max = 0, token = '';
+  for (let page = 0; page < 20; page++) {
+    const p = new URLSearchParams({
+      q: `'${cur.id}' in parents and trashed=false`, fields: 'nextPageToken,files(name)', pageSize: '1000',
+      supportsAllDrives: 'true', includeItemsFromAllDrives: 'true'
+    });
+    if (cur.driveId) { p.set('corpora', 'drive'); p.set('driveId', cur.driveId); }
+    if (token) p.set('pageToken', token);
+    const j = await (await driveFetch('drive/v3/files?' + p)).json();
+    (j.files || []).forEach((f) => { const m = re.exec(f.name); if (m) max = Math.max(max, Number(m[1])); });
+    token = j.nextPageToken;
+    if (!token) break;
+  }
+  return max + 1;
+}
+async function driveUpload(name, mime, blob, folderId) {
+  const b = 'prepipe' + uid() + uid();
+  const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
+    JSON.stringify({ name, parents: [folderId], mimeType: mime }),
+    `\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`, blob, `\r\n--${b}--`]);
+  return (await driveFetch('upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name',
+    { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body })).json();
+}
+
+/** Speichert Projekt, Plan-PDF und/oder Excel als neue Version in den geöffneten Drive-Ordner. */
+async function driveSave() {
+  const cur = drv.stack[drv.stack.length - 1], what = Object.assign({}, drv.what);
+  if (cur.special || drv.query) { toast('Bitte zuerst einen Ordner öffnen.', 'err'); return; }
+  if (!what.proj && !what.pdf && !what.xlsx) { toast('Bitte mindestens eine Datei zum Speichern auswählen.', 'err'); return; }
+  if (what.pdf && !bg.type) { toast('Für das Plan-PDF bitte zuerst einen Plan öffnen.', 'err'); return; }
+  closeDrive();
+  toast('Speichere in Google Drive …');
+  const done = [];
   try {
-    if (!asNew && driveProj) {
-      try {
-        await driveFetch(`upload/drive/v3/files/${encodeURIComponent(driveProj.id)}?uploadType=media&supportsAllDrives=true`,
-          { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: blob });
-        closeDrive(); toast(`In Google Drive aktualisiert: ${driveProj.name}`, 'ok'); return;
-      } catch (e) {
-        if (e.status !== 403 && e.status !== 404) throw e;
-        if (cur.special) throw new Error('Diese Datei kann nicht überschrieben werden. Bitte einen Ordner öffnen und „Als neue Datei speichern“ wählen.');
-      }
+    const base = safeName(state.project.name);
+    const v = 'V' + String(await driveNextVersion(cur, base)).padStart(3, '0'), d = driveDatePrefix();
+    if (what.proj) {
+      const j = await driveUpload(`${d}_${base}_${v}.prepipe.json`, 'application/json', projectBlob(), cur.id);
+      driveProj = { id: j.id, name: j.name }; done.push(j.name);
     }
-    if (cur.special) throw new Error('Bitte zuerst einen Ordner öffnen.');
-    const name = safeName(state.project.name) + '.prepipe.json';
-    const b = 'prepipe' + uid() + uid();
-    const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
-      JSON.stringify({ name, parents: [cur.id], mimeType: 'application/json' }),
-      `\r\n--${b}\r\nContent-Type: application/json\r\n\r\n`, blob, `\r\n--${b}--`]);
-    const j = await (await driveFetch('upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name',
-      { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body })).json();
-    driveProj = { id: j.id, name: j.name };
-    closeDrive(); toast(`In Google Drive gespeichert: ${j.name} (Ordner „${cur.name}“)`, 'ok');
-  } catch (e) { console.error(e); toast('Speichern in Google Drive fehlgeschlagen: ' + e.message, 'err'); }
+    if (what.pdf) done.push((await driveUpload(`${d}_${base}_Plan_${v}.pdf`, 'application/pdf', await buildPlanPdfBlob(), cur.id)).name);
+    if (what.xlsx) done.push((await driveUpload(`${d}_${base}_Vorauslegung_${v}.xlsx`, XLSX_MIME, await buildExcelBlob(), cur.id)).name);
+    toast(`In Google Drive gespeichert (Ordner „${cur.name}“): ${done.join(', ')}`, 'ok');
+  } catch (e) {
+    console.error(e);
+    toast('Speichern in Google Drive fehlgeschlagen: ' + e.message + (done.length ? ` – bereits gespeichert: ${done.join(', ')}` : ''), 'err');
+  }
 }
 
 function closeDrive() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; drv.seq++; }
@@ -139,11 +174,17 @@ function renderDrive() {
       el('div', { class: 'seg-ctl' }, Object.keys(ROOTS).map((k) => el('button', { class: drv.root === k ? 'on' : '', onclick: () => setRoot(k) }, ROOTS[k].name))),
       search),
     crumbs, list,
+    el('div', { class: 'drv-save' }, el('b', {}, 'Speichern:'),
+      ...[['proj', 'Projekt'], ['pdf', 'Plan-PDF'], ['xlsx', 'Excel']].map(([k, t]) => {
+        const c = el('input', { type: 'checkbox', checked: drv.what[k] });
+        c.addEventListener('change', () => { drv.what[k] = c.checked; });
+        return el('label', { class: 'check' }, c, el('span', {}, t));
+      }),
+      el('span', { class: 'mut' }, `Name: ${driveDatePrefix()}_${safeName(state.project.name)}_V… (fortlaufend)`)),
     el('div', { class: 'acts' },
       el('button', { class: 'btn ghost grow', html: icon('gear') + 'Einrichtung', onclick: () => driveSetup() }),
       el('button', { class: 'btn', onclick: closeDrive }, 'Schließen'),
-      driveProj ? el('button', { class: 'btn', title: driveProj.name, onclick: () => driveSave(false) }, 'Projekt aktualisieren') : null,
-      el('button', { class: 'btn primary', disabled: !canSave, title: canSave ? '' : 'Zum Speichern einen Ordner öffnen', onclick: () => driveSave(true) }, 'Projekt hier speichern')));
+      el('button', { class: 'btn primary', disabled: !canSave, title: canSave ? '' : 'Zum Speichern einen Ordner öffnen', onclick: () => driveSave() }, 'In diesen Ordner speichern')));
   d.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrive(); });
   m.innerHTML = ''; m.append(d); m.hidden = false;
   const seq = ++drv.seq;
