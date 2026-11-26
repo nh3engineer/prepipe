@@ -260,6 +260,22 @@ function buildProjectSheet(wb) {
   ws.getRow(row).height = 34;
 }
 
+/** Textmarkierungen aus dem Plan (Schreibmaschine, Textfeld, Beschreibung) */
+function buildNotesSheet(wb) {
+  const notes = (state.annots || []).filter((a) => A_TEXT.includes(a.type) && String(a.text || '').trim());
+  if (!notes.length) return;
+  const ws = wb.addWorksheet('Anmerkungen', { properties: { tabColor: { argb: XL.orange } } });
+  sheetHead(ws, 'VORAUSLEGUNG – Anmerkungen im Plan', 4);
+  headRow(ws, 5, ['Nr.', 'Plan-Seite', 'Art', 'Text']); ws.getRow(5).height = 26;
+  [8, 12, 20, 110].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  notes.sort((a, b) => a.page - b.page).forEach((a, i) => {
+    [i + 1, a.page + 1, A_TYPES[a.type], a.text.trim()].forEach((v, c) => {
+      const cell = ws.getCell(6 + i, c + 1);
+      cell.value = v; cell.border = { bottom: thin }; cell.alignment = { vertical: 'top', wrapText: c === 3 };
+    });
+  });
+}
+
 /** Dampfdrucktafeln der im Projekt verwendeten Kältemittel */
 function buildSatSheets(wb) {
   const used = Array.from(new Set(state.segments.filter(isRef).map((s) => s.medium)));
@@ -290,6 +306,7 @@ async function buildExcelBlob() {
     buildDataSheet(wb, 'Lüftungskanäle', 'VORAUSLEGUNG – Lüftungskanäle', DUCT_COLS, state.segments.filter((s) => s.kind === 'duct'));
     buildSummarySheet(wb);
     buildSatSheets(wb);
+    buildNotesSheet(wb);
     buildProjectSheet(wb);
     return new Blob([await wb.xlsx.writeBuffer()], { type: XLSX_MIME });
 }

@@ -46,7 +46,7 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 
 /* ------------------------------------------------ Hauptbereich */
 .main { flex: 1; min-height: 0; display: flex; }
-.tools { width: 56px; flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 8px 7px;
+.tools { width: 104px; overflow-y: auto; flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 8px 7px;
   display: flex; flex-direction: column; gap: 4px; align-items: center; }
 .tool { width: 42px; height: 42px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--muted);
   display: grid; place-items: center; position: relative; }
@@ -239,3 +239,9 @@ td.warn { color: var(--warn); max-width: 260px; overflow: hidden; text-overflow:
 .drv-save { display: flex; align-items: center; gap: 14px; margin: -4px 0 14px; flex-wrap: wrap; }
 .drv-save .check { margin: 0; }
 .drv-save .mut { color: var(--muted); font-size: 12px; margin-left: auto; }
+
+/* ------------------------------------------------ Werkzeugleiste (zweispaltig) */
+.tgrid { display: grid; grid-template-columns: 42px 42px; gap: 4px; }
+.tgrp { align-self: stretch; margin: 8px 0 2px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 9.5px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .7px; color: var(--muted); text-align: center; }
+.tool { width: 42px; height: 40px; }

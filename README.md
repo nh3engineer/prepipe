@@ -62,6 +62,8 @@ und lassen sich über „Plan öffnen“ / „Projekt öffnen“ laden.
 - Kanäle: rund oder rechteckig, mit max. Höhe/Breite und Seitenverhältnis
 - Summenbildung: Hauptleitung = Summe gewählter Teilstrecken (wird automatisch nachgeführt)
 - Linientyp, Farbe und Linienstärke je Teilstrecke, verschiebbare Beschriftungen mit Zusatztext
+- Markierungen zur Dokumentation: Linie, Pfeil, Rechteck, Ellipse, Polygon, Linienzug, Wolke sowie Schreibmaschine,
+  Textfeld und Beschreibung (Textfeld mit Hinweispfeil); Farbe, Stärke, Füllung und Schriftgröße einstellbar
 - Excel-Export aller Parameter (Rohrleitungen, Lüftungskanäle, Massenauszug, Grundlagen) – gekennzeichnet als **Vorauslegung**
 - Plan-Export als PDF oder PNG mit Leitungen, Legende und Stempel „Vorauslegung“
 

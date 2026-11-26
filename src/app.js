@@ -200,7 +200,7 @@ function freshState() {
         duct: { main: { v: 6, R: 1.0 }, branch: { v: 4, R: 1.0 } }
       }
     },
-    pages: [{ scale: 100 }], curPage: 0, segments: [], counters: { pipe: 1, duct: 1 }
+    pages: [{ scale: 100 }], curPage: 0, segments: [], annots: [], counters: { pipe: 1, duct: 1 }
   };
 }
 function normalizeState(s) {
@@ -215,6 +215,7 @@ function normalizeState(s) {
       defaults: f.settings.defaults
     },
     pages: Array.isArray(s.pages) && s.pages.length ? s.pages : f.pages,
+    annots: Array.isArray(s.annots) ? s.annots : [],
     curPage: s.curPage || 0,
     segments: Array.isArray(s.segments) ? s.segments : [],
     counters: Object.assign(f.counters, s.counters)
@@ -272,6 +273,8 @@ function undoRedo(dir) {
   state = normalizeState(JSON.parse(hist[hIdx]));
   state.curPage = page;
   if (!getSel()) ui.sel = null;
+  if (!getSelA()) ui.selA = null;
+  ui.adraw = null;
   ui.drawing = null;
   refreshAll(); updateUndoButtons(); scheduleAutosave();
 }
@@ -314,7 +317,7 @@ function deleteSeg(id) {
   commit(); refreshAll();
 }
 function select(id, opts) {
-  ui.sel = id;
+  ui.sel = id; ui.selA = null;
   const seg = getSel();
   if (seg) {
     ui.lastUsed[seg.kind] = seg.id;
@@ -508,6 +511,7 @@ function layoutLabel(c, seg, res, minFs) {
 function drawOverlay(c, z, o) {
   const segs = state.segments.filter((s) => s.page === o.page);
   const boxes = {};
+  drawAnnots(c, z, o, false);
   c.lineJoin = 'round';
   segs.forEach((seg) => {
     const w = Math.max(seg.width || 2, o.minPx / z);
@@ -523,6 +527,7 @@ function drawOverlay(c, z, o) {
     c.fillStyle = seg.color;
     [seg.pts[0], seg.pts[seg.pts.length - 1]].forEach((p) => { c.beginPath(); c.arc(p.x, p.y, w * 0.95, 0, 7); c.fill(); });
   });
+  drawAnnots(c, z, o, true);
   // Beschriftungen über allen Linien
   segs.forEach((seg) => {
     const res = results[seg.id];
@@ -639,20 +644,29 @@ const TOOLS = [
 ];
 function setTool(id) {
   if (ui.drawing && ui.drawing.pts.length >= 2) finishDrawing(); else ui.drawing = null;
+  if (ui.adraw) { if (ui.adraw.multi) finishAdraw(); else ui.adraw = null; }
   ui.calib = id === 'calib' ? { pts: [], cur: null } : null;
   ui.tool = id; ui.snapMark = null;
   document.querySelectorAll('.tool[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === id));
-  cv.style.cursor = (id === 'pipe' || id === 'duct' || id === 'calib') ? 'crosshair' : id === 'pan' ? 'grab' : 'default';
+  cv.style.cursor = (id === 'pipe' || id === 'duct' || id === 'calib' || id.startsWith('a_')) ? 'crosshair' : id === 'pan' ? 'grab' : 'default';
   renderStatus(); draw();
 }
 function buildTools() {
   const t = $('#tools');
-  TOOLS.forEach((d, i) => {
-    if (i === 1 || i === 3) t.append(el('hr'));
-    t.append(el('button', { class: 'tool', 'data-tool': d.id, title: `${d.title} (${d.key})`, html: icon(d.icon) + `<kbd>${d.key}</kbd>`, onclick: () => setTool(d.id) }));
-  });
-  t.append(el('hr'));
-  t.append(el('button', { class: 'tool', title: 'Ganze Seite anzeigen (F)', html: icon('fit'), onclick: () => { fit(); draw(); renderStatus(); scheduleSharp(); } }));
+  const grp = (title, ids) => {
+    if (title) t.append(el('div', { class: 'tgrp' }, title));
+    const g = el('div', { class: 'tgrid' });
+    ids.forEach((id) => {
+      const d = TOOLS.find((x) => x.id === id);
+      g.append(el('button', { class: 'tool', 'data-tool': d.id, title: d.title + (d.key ? ` (${d.key})` : ''), html: icon(d.icon) + (d.key ? `<kbd>${d.key}</kbd>` : ''), onclick: () => bg.type && setTool(d.id) }));
+    });
+    t.append(g); return g;
+  };
+  grp('', ['select', 'pan']);
+  grp('Leitung', ['pipe', 'duct']);
+  grp('Plan', ['calib']).append(el('button', { class: 'tool', title: 'Ganze Seite anzeigen (F)', html: icon('fit'), onclick: () => { fit(); draw(); renderStatus(); scheduleSharp(); } }));
+  grp('Formen', ['a_line', 'a_arrow', 'a_rect', 'a_ellipse', 'a_polygon', 'a_polyline', 'a_cloud']);
+  grp('Text', ['a_text', 'a_textbox', 'a_callout']);
 }
 
 function finishDrawing() {
@@ -688,8 +702,13 @@ cv.addEventListener('pointerdown', (e) => {
     if (c.pts.length === 2) finishCalib();
     draw(); return;
   }
+  if (ui.tool.startsWith('a_')) { annotDown(e, p, s); return; }
   // Auswahlwerkzeug
-  const sel = getSel(), tol = 8 / view.z;
+  const sel = getSel(), tol = 8 / view.z, sa = getSelA();
+  if (sa && sa.page === state.curPage) {
+    const ai = sa.pts.findIndex((pt) => dist(pt, p) < tol);
+    if (ai >= 0) { drag = { type: 'aHandle', a: sa, idx: ai, moved: false }; cv.setPointerCapture(e.pointerId); return; }
+  }
   if (sel && sel.page === state.curPage) {
     const idx = sel.pts.findIndex((pt) => dist(pt, p) < tol);
     if (idx >= 0) { drag = { type: 'vertex', seg: sel, idx, moved: false }; cv.setPointerCapture(e.pointerId); return; }
@@ -706,7 +725,12 @@ cv.addEventListener('pointerdown', (e) => {
   }
   const hit = hitSegment(p);
   if (hit) { if (ui.sel !== hit.id) select(hit.id); return; }
-  if (ui.sel) select(null);
+  const ha = hitAnnot(p);
+  if (ha) {
+    if (ui.selA !== ha.id) selectAnnot(ha.id);
+    drag = { type: 'aMove', a: ha, last: p, moved: false }; cv.setPointerCapture(e.pointerId); return;
+  }
+  if (ui.sel || ui.selA) select(null);
   startPan(e, s);
 });
 function hitSegment(p) {
@@ -728,6 +752,7 @@ cv.addEventListener('pointermove', (e) => {
   const s = evPos(e), p = toPage(s);
   $('#stPos').textContent = `x ${fmt(p.x * unitM(state.curPage), 2)} m   y ${fmt(p.y * unitM(state.curPage), 2)} m`;
   if (drag) {
+    if (drag.type[0] === 'a') { annotDrag(drag, p, s, e); return; }
     if (drag.type === 'pan') { view.x = drag.vx + s.x - drag.sx; view.y = drag.vy + s.y - drag.sy; draw(); return; }
     if (drag.type === 'vertex') {
       const g = drag.seg, i = drag.idx;
@@ -743,6 +768,7 @@ cv.addEventListener('pointermove', (e) => {
       draw(); return;
     }
   }
+  if (ui.adraw && ui.adraw.multi) { const ap = ui.adraw.a.pts; ui.adraw.cur = e.shiftKey && ap.length ? snap45(ap[ap.length - 1], p) : p; draw(); return; }
   if (ui.drawing) {
     const d = ui.drawing;
     const q = snapPoint(p, { from: d.pts[d.pts.length - 1], shift: e.shiftKey });
@@ -759,6 +785,7 @@ cv.addEventListener('pointermove', (e) => {
     if (sel && sel.page === state.curPage && sel.pts.some((pt) => dist(pt, p) < 8 / view.z)) cur = 'move';
     else if (Object.values(labelBoxes).some((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h)) cur = 'move';
     else if (hitSegment(p)) cur = 'pointer';
+    else if (hitAnnot(p)) cur = 'move';
     cv.style.cursor = cur;
   }
 });
@@ -768,11 +795,14 @@ cv.addEventListener('pointerup', (e) => {
   try { cv.releasePointerCapture(e.pointerId); } catch (err) { /* egal */ }
   if (d.type === 'pan') { cv.style.cursor = ui.tool === 'pan' ? 'grab' : (ui.tool === 'select' ? 'default' : 'crosshair'); scheduleSharp(); return; }
   ui.snapMark = null;
+  if (d.type === 'aNew') { annotUp(e); return; }
   if (d.moved) { commit(); changed(); }
 });
 cv.addEventListener('dblclick', (e) => {
   if (ui.drawing) { finishDrawing(); return; }
+  if (ui.adraw && ui.adraw.multi) { finishAdraw(); return; }
   if (ui.tool !== 'select') return;
+  if (getSelA() && A_TEXT.includes(getSelA().type) && hitAnnot(toPage(evPos(e))) === getSelA()) { focusAnnotText(); return; }
   const p = toPage(evPos(e)), sel = getSel();
   if (sel && sel.page === state.curPage) {
     const idx = sel.pts.findIndex((pt) => dist(pt, p) < 8 / view.z);
@@ -781,7 +811,7 @@ cv.addEventListener('dblclick', (e) => {
   const hit = hitSegment(p);
   if (hit) { hit.seg.pts.splice(hit.leg + 1, 0, { x: hit.pt.x, y: hit.pt.y }); select(hit.id); commit(); changed(); }
 });
-cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (ui.drawing) finishDrawing(); });
+cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (ui.drawing) finishDrawing(); if (ui.adraw && ui.adraw.multi) finishAdraw(); });
 cv.addEventListener('wheel', (e) => {
   if (!bg.type) return;
   e.preventDefault();
@@ -813,10 +843,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === ' ') { spaceDown = true; e.preventDefault(); return; }
   if (e.key === 'Escape') {
     if (ui.drawing) { ui.drawing = null; ui.snapMark = null; draw(); }
-    else if (ui.tool !== 'select') setTool('select'); else if (ui.sel) select(null);
+    else if (ui.adraw) { ui.adraw = null; draw(); }
+    else if (ui.tool !== 'select') setTool('select'); else if (ui.sel || ui.selA) select(null);
     return;
   }
   if (e.key === 'Enter' && ui.drawing) { finishDrawing(); return; }
+  if (e.key === 'Enter' && ui.adraw && ui.adraw.multi) { finishAdraw(); return; }
+  if (e.key === 'Backspace' && ui.adraw && ui.adraw.multi) { ui.adraw.a.pts.pop(); if (!ui.adraw.a.pts.length) ui.adraw = null; draw(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && ui.selA) { deleteAnnot(ui.selA); return; }
   if (e.key === 'Backspace' && ui.drawing) { ui.drawing.pts.pop(); if (!ui.drawing.pts.length) ui.drawing = null; draw(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && ui.sel) { deleteSeg(ui.sel); return; }
   if (e.key === '+' || e.key === '=') return zoomAt({ x: cv.clientWidth / 2, y: cv.clientHeight / 2 }, 1.25);
@@ -885,9 +919,11 @@ function renderSide() {
 }
 
 function renderSegTab(b) {
+  const an = getSelA();
+  if (an) { renderAnnotTab(b, an); return; }
   const seg = getSel();
   if (!seg) {
-    b.append(el('div', { class: 'emptystate', html: icon('cursor') + '<b>Keine Teilstrecke ausgewählt</b>Leitung im Plan oder in der Tabelle anklicken – oder mit den Werkzeugen <b style="display:inline">Rohrleitung (R)</b> bzw. <b style="display:inline">Lüftungskanal (L)</b> einen Verlauf einzeichnen.' }));
+    b.append(el('div', { class: 'emptystate', html: icon('cursor') + '<b>Nichts ausgewählt</b>Leitung oder Markierung im Plan bzw. in der Tabelle anklicken – oder mit den Werkzeugen <b style="display:inline">Rohrleitung (R)</b> bzw. <b style="display:inline">Lüftungskanal (L)</b> einen Verlauf einzeichnen.' }));
     return;
   }
   const isPipe = seg.kind === 'pipe', defs = state.settings.defaults[seg.kind];
@@ -1223,7 +1259,7 @@ async function loadProjectData(data, quiet) {
   if (!data || data.app !== 'PrePipe' || !data.state) throw new Error('Keine gültige PrePipe-Projektdatei.');
   state = normalizeState(data.state);
   driveProj = null;
-  ui.sel = null; ui.drawing = null; ui.lastUsed = {};
+  ui.sel = null; ui.selA = null; ui.adraw = null; ui.drawing = null; ui.lastUsed = {};
   $('#projName').value = state.project.name;
   if (data.bg && data.bg.type) {
     const bytes = data.bg.bytes || (data.bg.data ? b64decode(data.bg.data) : null);
@@ -1241,7 +1277,7 @@ async function newProject() {
     const ok = await dialog({ title: 'Neues Projekt', text: 'Das aktuelle Projekt wird geschlossen. Nicht gespeicherte Änderungen gehen verloren.', okText: 'Neues Projekt' });
     if (!ok) return;
   }
-  state = freshState(); ui.sel = null; ui.drawing = null; ui.lastUsed = {}; driveProj = null;
+  state = freshState(); ui.sel = null; ui.drawing = null; ui.lastUsed = {}; driveProj = null; ui.selA = null; ui.adraw = null;
   bg.type = null; bg.bytes = null; bg.pdf = null; bg.page = null; bg.base = null; bg.sharp = null; bg.name = '';
   $('#projName').value = ''; $('#welcome').hidden = false;
   bgDirty = true; resetHistory(); setTool('select'); refreshAll(); scheduleAutosave();
