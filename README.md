@@ -24,8 +24,9 @@ liegen keine Projektdaten.
 
 ## Google Drive
 
-Über den Knopf **Google Drive** lassen sich Pläne (PDF/Bild) und PrePipe-Projekte direkt aus Drive laden
-und Projekte dort speichern (Meine Ablage, Für mich freigegeben, Geteilte Ablagen, Suche).
+**Drive öffnen** zeigt die zuletzt verwendeten Pläne (PDF/Bild) und PrePipe-Projekte; ein Klick öffnet die Datei
+(außerdem Meine Ablage, Für mich freigegeben, Geteilte Ablagen, Suche). **Drive speichern** ist erst aktiv, wenn
+ein Plan geöffnet ist, und schlägt den Ordner der geöffneten Datei als Ziel vor.
 
 Gespeichert werden wahlweise Projekt, Plan-PDF und Excel in den geöffneten Ordner – jeweils als neue Version mit
 dem Namensschema `JJMMTT_<Projekt>[_Plan|_Vorauslegung]_V001` (Datum vorne, fortlaufende Version hinten; die

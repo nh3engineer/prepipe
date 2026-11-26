@@ -245,3 +245,18 @@ td.warn { color: var(--warn); max-width: 260px; overflow: hidden; text-overflow:
 .tgrp { align-self: stretch; margin: 8px 0 2px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 9.5px; font-weight: 700;
   text-transform: uppercase; letter-spacing: .7px; color: var(--muted); text-align: center; }
 .tool { width: 42px; height: 40px; }
+
+.drv-target { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0 14px; }
+.drv-target > div { flex: 1; min-width: 0; }
+.drv-target b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drv-target .lbl { margin: 0; }
+.drv-target svg.ic { color: var(--orange); width: 20px; height: 20px; }
+.dlg .drv-save { flex-direction: column; align-items: flex-start; gap: 7px; margin: 0; }
+.drv-top .seg-ctl button { padding: 0 8px; }
+
+/* Kopfzeile: auf schmaleren Bildschirmen kompakter, damit alle Knöpfe sichtbar bleiben */
+.proj-name { flex: 0 1 220px; min-width: 100px; width: auto; }
+.tb:disabled:hover { background: transparent; }
+@media (max-width: 1700px) { .tb { padding: 0 8px; gap: 5px; } .tb-group { padding: 0 4px; } #btnNew span, #btnPlanPng span { display: none; } }
+@media (max-width: 1480px) { .tb span { display: none; } .tb.primary span, #btnDrive span, #btnDriveSave span { display: inline; } .brand-txt span { display: none; } }
+@media (max-width: 1150px) { .tb span, #btnDrive span, #btnDriveSave span { display: none; } }

@@ -286,7 +286,7 @@ function updateUndoButtons() {
 function recompute() { results = PP.calcAll(state.segments, planLength); }
 /** Nach jeder Werteänderung: neu rechnen und alle Anzeigen aktualisieren (ohne Eingabefelder neu aufzubauen). */
 function changed() { recompute(); renderResult(); renderTable(); draw(); }
-function refreshAll() { recompute(); renderSide(); renderTable(); renderStatus(); renderPagebar(); draw(); }
+function refreshAll() { recompute(); renderSide(); renderTable(); renderStatus(); renderPagebar(); draw(); if (typeof updateDriveButtons === 'function') updateDriveButtons(); }
 
 // ============================================================ Teilstrecken
 function newSegment(kind, pts) {
